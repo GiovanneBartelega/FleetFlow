@@ -31,7 +31,8 @@ fun HomeScreen(
     podeUsuarios: Boolean,
     onMovimentacoes: () -> Unit,
     onPerfilClick: () -> Unit,
-    onUsuariosClick: () -> Unit
+    onUsuariosClick: () -> Unit,
+    onRelatoriosClick: (() -> Unit)? = null   // só para quem não tem a aba Relatórios
 ) {
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -425,6 +426,28 @@ fun HomeScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
+
+                // RELATÓRIOS: o Administrador não tem a aba (limite de 5) e abre por aqui
+
+                if (onRelatoriosClick != null) {
+
+                    OutlinedButton(
+                        onClick = onRelatoriosClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+
+                        Text(
+                            "Relatórios e exportação",
+                            color = Petroleo,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 // GESTÃO DE USUÁRIOS
 

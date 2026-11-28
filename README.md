@@ -1,6 +1,6 @@
-# FleetFlow integração de 18 de novembro
+# FleetFlow integração de 25 de novembro
 
-Esta é a integração do aplicativo FleetFlow até a entrega de 18/11. Ela reúne o app Android, a API Node.js, as migrations do MySQL e os indicadores de dashboard.
+Esta é a integração do aplicativo FleetFlow até a entrega de 25/11. Ela reúne o app Android, a API Node.js, as migrations do MySQL, os indicadores de dashboard e os endpoints de relatórios.
 
 ## Funcionalidades incluídas
 
@@ -10,6 +10,8 @@ Esta é a integração do aplicativo FleetFlow até a entrega de 18/11. Ela reú
 - Alertas de manutenção e abastecimento.
 - Detalhe financeiro da viagem, rentabilidade e custo por km.
 - Home com seletor de período, gráfico de receitas e despesas, KPIs, despesas por categoria, ranking de veículos, previsão de caixa e alerta de saldo negativo.
+- Relatórios financeiro, logístico e consolidado com dados tabulares para exportação em PDF e CSV.
+- Tela de relatórios com filtros, geração de PDF e CSV e compartilhamento no Android.
 
 ## Requisitos
 
@@ -62,6 +64,15 @@ Esta é a integração do aplicativo FleetFlow até a entrega de 18/11. Ela reú
 - `GET /api/indicadores/alertas-saldo`
 
 Os detalhes de parâmetros e permissões estão em `docs/backend-18-11.md`.
+
+## Endpoints de relatórios
+
+- `GET /api/relatorios/financeiro`
+- `GET /api/relatorios/logistico`
+- `GET /api/relatorios/consolidado`
+
+Os detalhes dos filtros, totais e campos retornados estão em
+`docs/CONTRATO-RELATORIOS-25-11.md`.
 
 ## Abrir o aplicativo Android
 

@@ -54,7 +54,15 @@ object PainelRepository {
         val dona = conta ?: return null
         if (!::dao.isInitialized) return null
         return withContext(Dispatchers.IO) {
-            val linha = dao.buscar(linhaDe(dona, chave)) ?: return@withContext null
+            // Uma linha que o SQLite não consegue devolver (maior que a janela de leitura do
+            // Android) vale como nada salvo: o painel busca na API em vez de fechar o app.
+            val linha = try {
+                dao.buscar(linhaDe(dona, chave))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: return@withContext null
             // JSON que não abre (gravado por outra versão do app, por exemplo) é ignorado.
             val valor: T = runCatching { gson.fromJson<T>(linha.json, tipo) }.getOrNull()
                 ?: return@withContext null
@@ -65,6 +73,10 @@ object PainelRepository {
     suspend fun salvar(chave: String, valor: Any, salvoEm: Long) {
         if (!::dao.isInitialized) return
         val json = withContext(Dispatchers.Default) { gson.toJson(valor) }
+        // Resposta grande demais (o relatório financeiro de 12 meses passa de 30 mil transações)
+        // não vai para o cache: o Android não consegue ler de volta uma linha desse tamanho.
+        // Fica a versão anterior, se houver; a tela mostra a nova normalmente.
+        if (!RegrasCache.cabeNoCache(json)) return
         trava.withLock {
             val dona = conta ?: return
             dao.salvar(CachePainelEntity(linhaDe(dona, chave), json, salvoEm))

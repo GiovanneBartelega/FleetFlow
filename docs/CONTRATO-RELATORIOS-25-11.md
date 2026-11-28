@@ -1,7 +1,19 @@
 # Contrato para exportação de relatórios — 25/11
 
-Os dois endpoints são protegidos pela permissão de leitura de `relatorios`.
+Os relatórios financeiro e consolidado exigem permissão de leitura de
+`movimentacoes`; o logístico exige permissão de leitura de `relatorios`.
 Eles aceitam datas inclusivas no formato `AAAA-MM-DD`.
+
+## Consolidado
+
+```
+GET /api/relatorios/consolidado?inicio=2026-11-01&fim=2026-11-30&regime=caixa
+```
+
+É o endpoint da tela de relatórios: entrega, na mesma resposta, os blocos
+`financeiro` e `logistico` descritos abaixo. Aceita todos os filtros do
+financeiro; os filtros de categoria, forma de pagamento e status afetam apenas
+o bloco financeiro.
 
 ## Financeiro
 
@@ -70,7 +82,7 @@ linha por viagem encerrada, já pronta para uma tabela de PDF ou CSV.
   "linhas": [
     {
       "id": "viagem-1",
-      "data": "2026-11-03",
+      "data": "2026-11-03T12:00:00.000Z",
       "rota": "Varginha → Campinas",
       "veiculo": "ABC-1D24",
       "motorista": "Maria Silva",

@@ -4,7 +4,7 @@ import { AppError, asyncHandler } from '../errors.js';
 import { requireAccess } from '../permissions.js';
 import { dateOnly, uuid } from '../schemas.js';
 import {
-  AGRUPAMENTOS, gerarRelatorio, gerarRelatorioFinanceiro, gerarRelatorioLogistico, REGIMES,
+  AGRUPAMENTOS, gerarRelatorio, gerarRelatorioConsolidado, gerarRelatorioFinanceiro, gerarRelatorioLogistico, REGIMES,
 } from '../services/relatorios.js';
 
 const filtrosSchema = z.object({
@@ -44,10 +44,15 @@ export function relatoriosRouter({ pool }) {
   };
   router.get('/rentabilidade', requireAccess('relatorios', 'read'), asyncHandler(responder));
   router.get('/custo-km', requireAccess('relatorios', 'read'), asyncHandler(responder));
-  router.get('/financeiro', requireAccess('relatorios', 'read'), asyncHandler(async (req, res) => {
+  router.get('/financeiro', requireAccess('movimentacoes', 'read'), asyncHandler(async (req, res) => {
     const parse = filtrosFinanceiroSchema.safeParse(req.query);
     if (!parse.success) throw new AppError(400, 'VALIDATION_ERROR', 'Parâmetros inválidos.', parse.error.issues);
     res.json(await gerarRelatorioFinanceiro(pool, parse.data));
+  }));
+  router.get('/consolidado', requireAccess('movimentacoes', 'read'), asyncHandler(async (req, res) => {
+    const parse = filtrosFinanceiroSchema.safeParse(req.query);
+    if (!parse.success) throw new AppError(400, 'VALIDATION_ERROR', 'Parâmetros inválidos.', parse.error.issues);
+    res.json(await gerarRelatorioConsolidado(pool, parse.data));
   }));
   router.get('/logistico', requireAccess('relatorios', 'read'), asyncHandler(async (req, res) => {
     const parse = filtrosLogisticoSchema.safeParse(req.query);
