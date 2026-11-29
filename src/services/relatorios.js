@@ -1,4 +1,5 @@
 import { calcularIndicadoresViagem } from '../domain/indicadoresViagem.js';
+import { toIso } from '../sql.js';
 
 export const AGRUPAMENTOS = ['veiculo', 'rota', 'motorista', 'viagem', 'mes'];
 export const REGIMES = ['caixa', 'competencia'];
@@ -172,6 +173,27 @@ export async function gerarRelatorioFinanceiro(pool, filtros) {
   };
 }
 
+// Relatório completo para a tela única de exportação. Reutiliza os dois
+// contratos tabulares para que PDF/CSV não tenham regras duplicadas.
+export async function gerarRelatorioConsolidado(pool, filtros) {
+  const [financeiro, logistico] = await Promise.all([
+    gerarRelatorioFinanceiro(pool, filtros),
+    gerarRelatorioLogistico(pool, filtros),
+  ]);
+  return {
+    parametros: filtros,
+    financeiro: {
+      totais: financeiro.totais,
+      transacoes: financeiro.transacoes,
+      resumoPorCategoria: financeiro.resumoPorCategoria,
+    },
+    logistico: {
+      totais: logistico.totais,
+      linhas: logistico.linhas,
+    },
+  };
+}
+
 // Uma linha por viagem fechada, já com os indicadores solicitados pelo
 // relatório logístico. O PDF/CSV não precisa inferir dados a partir de grupos.
 export async function gerarRelatorioLogistico(pool, filtros) {
@@ -219,7 +241,7 @@ export async function gerarRelatorioLogistico(pool, filtros) {
     const litros = num(row.Litros);
     return {
       id: row.Id,
-      data: row.DataFechamento,
+      data: toIso(row.DataFechamento),
       rota: row.Rota,
       veiculo: row.Veiculo,
       motorista: row.Motorista,

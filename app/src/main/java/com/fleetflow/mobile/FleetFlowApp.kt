@@ -106,6 +106,10 @@ fun podeEditarFrota(p: Profile) = p == Profile.ADMIN || p == Profile.GESTOR
 // A API também restringe gestão de usuários ao Administrador.
 fun podeGerenciarUsuarios(p: Profile) = p == Profile.ADMIN
 
+// Relatório financeiro (transações): Administrador e Financeiro. A especificação deixa o Gestor
+// de Frota exportar só o relatório logístico.
+fun podeVerRelatorioFinanceiro(p: Profile) = p == Profile.ADMIN || p == Profile.FINANCEIRO
+
 @Composable
 fun FleetFlowApp(usuario: UserResponseDto, onLogout: () -> Unit) {
     val context=LocalContext.current
@@ -196,6 +200,12 @@ fun FleetFlowApp(usuario: UserResponseDto, onLogout: () -> Unit) {
                             RotasScreen(somenteLeitura = !podeEditarFrota(perfil))
                         }
                     }
+                    // Relatórios do Administrador: ele não tem a aba (limite de 5 abas) e abre pela Home.
+                    "relatorios" -> RelatoriosScreen(
+                        podeFinanceiro = podeVerRelatorioFinanceiro(perfil),
+                        onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                        onVoltar = { cadastro = null },
+                    )
                     "alertas" -> Column(Modifier.fillMaxSize()) {
                         // Alertas de frota (licenciamento, seguro e manutenção por km).
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -227,6 +237,8 @@ fun FleetFlowApp(usuario: UserResponseDto, onLogout: () -> Unit) {
                                 onMovimentacoes = {current=Screen.FINANCAS},
                                 onPerfilClick = { current = Screen.PERFIL },
                                 onUsuariosClick = { mostrandoUsuarios = true },
+                                // Quem não tem a aba Relatórios (o Administrador) abre por um botão na Home.
+                                onRelatoriosClick = if (Screen.RELATORIOS in tabs) null else ({ cadastro = "relatorios" }),
                             )
                         }
                     Screen.FINANCAS -> FinancasScreen(
@@ -258,7 +270,10 @@ fun FleetFlowApp(usuario: UserResponseDto, onLogout: () -> Unit) {
                         podeVerOrdens = podeEditarFrota(perfil),
                         onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                     )
-                    else -> GenericPlaceholder(current.label)
+                    Screen.RELATORIOS -> RelatoriosScreen(
+                        podeFinanceiro = podeVerRelatorioFinanceiro(perfil),
+                        onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                    )
                 }
             }
         }
@@ -283,12 +298,5 @@ private fun HomeLogisticaPlaceholder(onCategorias:()->Unit,onFormas:()->Unit) {
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-@Composable
-private fun GenericPlaceholder(label: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.headlineSmall)
     }
 }

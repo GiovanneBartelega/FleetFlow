@@ -16,6 +16,13 @@ object RegrasCache {
     // Painel que ninguém abre há 30 dias sai do aparelho.
     const val DESCARTE_MS = 30L * 24 * 60 * 60 * 1000
 
+    // Maior resposta (em caracteres de JSON) que vai para o cache. O Android lê cada linha do
+    // SQLite numa janela de 2 MB; com acentos, um caractere pode ocupar 2 bytes. Cabe com folga
+    // um mês do relatório financeiro (~3 mil transações); 12 meses não cabem e ficam só na tela.
+    const val MAXIMO_JSON = 900_000
+
+    fun cabeNoCache(json: String): Boolean = json.length <= MAXIMO_JSON
+
     // Busca na API se não há nada salvo, se o salvo passou da validade, se a pessoa pediu
     // ou se o relógio do aparelho voltou para antes do salvo.
     fun precisaBuscar(salvoEm: Long?, agora: Long, forcar: Boolean): Boolean =
