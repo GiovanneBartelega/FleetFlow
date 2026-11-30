@@ -2,6 +2,15 @@
 
 Esta é a integração do aplicativo FleetFlow até a entrega de 25/11. Ela reúne o app Android, a API Node.js, as migrations do MySQL, os indicadores de dashboard e os endpoints de relatórios.
 
+## Integrantes
+
+- Bruna Maria Marques
+- Giovanne Maia Bartelega
+- Gabriel Silva de Souza Claro
+- Gabriel Assis Costa de Souza
+- Douglas Henrique Alves
+- Luis Felipe de Oliveira Brasil
+
 ## Tecnologias
 
 - **Aplicativo:** Kotlin, Jetpack Compose e Android Studio.
