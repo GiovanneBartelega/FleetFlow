@@ -34,6 +34,7 @@ interface ViagemApi {
 
     @GET("api/viagens") suspend fun viagens(@QueryMap query: Map<String, String>): Response<ViagensPageDto>
     @GET("api/viagens/{id}") suspend fun viagem(@Path("id") id: String): Response<ViagemDto>
+    @DELETE("api/viagens/{id}") suspend fun apagarViagem(@Path("id") id: String): Response<Unit>
 
     @POST("api/viagens/abrir")
     suspend fun abrir(@Header("Idempotency-Key") chave: String, @Body body: AbrirViagemRequestDto): Response<ViagemDto>

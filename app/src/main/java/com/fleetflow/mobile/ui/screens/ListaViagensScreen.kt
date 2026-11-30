@@ -88,6 +88,9 @@ fun ListaViagensScreen(
     var depoisDoChecklist by remember { mutableStateOf(TelaViagem.LISTA) }
     var aba by remember { mutableStateOf(0) }
     var descartando by remember { mutableStateOf<ViagemEntity?>(null) }
+    var apagando by remember { mutableStateOf<ViagemEntity?>(null) }
+    var exclusaoEmAndamento by remember { mutableStateOf(false) }
+    var erroExclusao by remember { mutableStateOf<String?>(null) }
     // null até o Room responder: sem isso, ao entrar na aba aparecia "Nenhuma viagem" por
     // um instante antes da lista.
     val viagensDoRoom by remember { ViagemRepository.observarViagens() }.collectAsState(initial = null)
@@ -160,6 +163,7 @@ fun ListaViagensScreen(
             avisos = avisos,
             aba = aba,
             podeOperar = podeOperar,
+            podeApagar = usuario.perfil.nome in listOf("Administrador", "GestorFrota"),
             onAba = { aba = it },
             onAtualizar = { scope.launch { atualizarTudo() } },
             onAbrir = { tela = TelaViagem.ABRIR },
@@ -181,6 +185,7 @@ fun ListaViagensScreen(
                 onMessage("A viagem voltou para a fila de envio.")
             },
             onDescartar = { viagem -> descartando = viagem },
+            onApagar = { viagem -> erroExclusao = null; apagando = viagem },
             onPendencias = { tela = TelaViagem.PENDENCIAS },
         )
     }
@@ -212,6 +217,40 @@ fun ListaViagensScreen(
             },
         )
     }
+
+    apagando?.let { viagem ->
+        AlertDialog(
+            onDismissRequest = { if (!exclusaoEmAndamento) apagando = null },
+            title = { Text("Apagar viagem?") },
+            text = { Column {
+                Text("A viagem encerrada ${viagem.rotaOrigem} → ${viagem.rotaDestino} deixará de aparecer nos relatórios. Viagens com despesas, receitas ou abastecimentos ativos não podem ser apagadas. Esta ação não altera o hodômetro do veículo.")
+                erroExclusao?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
+            } },
+            confirmButton = {
+                TextButton(enabled = !exclusaoEmAndamento, onClick = {
+                    exclusaoEmAndamento = true
+                    erroExclusao = null
+                    scope.launch {
+                        try {
+                            ViagemRepository.apagarViagem(viagem.id)
+                            apagando = null
+                            onMessage("Viagem apagada com sucesso.")
+                            atualizarTudo()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            erroExclusao = e.message ?: "Não foi possível apagar a viagem."
+                        } finally {
+                            exclusaoEmAndamento = false
+                        }
+                    }
+                }) { Text(if (exclusaoEmAndamento) "Apagando..." else "Apagar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(enabled = !exclusaoEmAndamento, onClick = { apagando = null }) { Text("Cancelar") }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -223,6 +262,7 @@ private fun ListaViagens(
     avisos: Int,
     aba: Int,
     podeOperar: Boolean,
+    podeApagar: Boolean,
     onAba: (Int) -> Unit,
     onAtualizar: () -> Unit,
     onAbrir: () -> Unit,
@@ -231,6 +271,7 @@ private fun ListaViagens(
     onFechar: (ViagemEntity) -> Unit,
     onTentarDeNovo: (ViagemEntity) -> Unit,
     onDescartar: (ViagemEntity) -> Unit,
+    onApagar: (ViagemEntity) -> Unit,
     onPendencias: () -> Unit,
 ) {
     val comProblema = viagens.count { precisaAtencao(it) }
@@ -316,11 +357,13 @@ private fun ListaViagens(
                     CartaoViagemOffline(
                         viagem = viagem,
                         podeOperar = podeOperar,
+                        podeApagar = podeApagar,
                         onDetalhes = { onDetalhes(viagem) },
                         onChecklist = { onChecklist(viagem) },
                         onFechar = { onFechar(viagem) },
                         onTentarDeNovo = { onTentarDeNovo(viagem) },
                         onDescartar = { onDescartar(viagem) },
+                        onApagar = { onApagar(viagem) },
                     )
                 }
             }
@@ -332,10 +375,12 @@ private fun ListaViagens(
 private fun CartaoViagemOffline(
     viagem: ViagemEntity,
     podeOperar: Boolean,
+    podeApagar: Boolean,
     onChecklist: () -> Unit,
     onFechar: () -> Unit,
     onTentarDeNovo: () -> Unit,
     onDescartar: () -> Unit,
+    onApagar: () -> Unit,
     onDetalhes: () -> Unit,
 ) {
     val aberta = viagem.status == StatusViagem.ABERTA
@@ -379,6 +424,11 @@ private fun CartaoViagemOffline(
                     .heightIn(min = 48.dp)
             ) {
                 Text("Ver detalhes")
+            }
+            if (!aberta && podeApagar) {
+                TextButton(onClick = onApagar, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Apagar viagem", color = MaterialTheme.colorScheme.error)
+                }
             }
             val checklistOk = viagem.checklistRespondido && viagem.checklistLiberado
             if (aberta && !checklistOk) {

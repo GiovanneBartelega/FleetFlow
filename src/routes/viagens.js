@@ -164,5 +164,37 @@ export function viagensRouter({ pool }) {
     } catch (error) { await connection.rollback(); throw error; } finally { connection.release(); }
     res.json(mapViagem(await fetchRow(id)));
   }));
+
+  // Excluir logicamente não altera o histórico de quilometragem do veículo.
+  // Despesas e abastecimentos devem ser tratados antes, pois continuam
+  // participando dos relatórios e não podem ficar associados a uma viagem oculta.
+  router.delete('/:id', requireAccess('viagens', 'write'), asyncHandler(async (req, res) => {
+    if (!canManageAny(req.user)) {
+      throw new AppError(403, 'FORBIDDEN', 'Somente administradores e gestores podem excluir viagens.');
+    }
+    const id = idParam(req);
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [trips] = await connection.query('SELECT * FROM viagens WHERE Id = ? AND Ativo = 1 FOR UPDATE', [id]);
+      const trip = trips[0];
+      if (!trip) throw new AppError(404, 'NOT_FOUND', 'Viagem não encontrada.');
+      if (trip.Status !== 'Encerrada') {
+        throw new AppError(409, 'TRIP_OPEN', 'Encerre a viagem antes de excluí-la.');
+      }
+      const [[movimentos]] = await connection.query(
+        'SELECT COUNT(*) AS total FROM movimentacoes WHERE ViagemId = ? AND Ativo = 1', [id],
+      );
+      const [[abastecimentos]] = await connection.query(
+        'SELECT COUNT(*) AS total FROM abastecimentos WHERE ViagemId = ? AND Ativo = 1', [id],
+      );
+      if (Number(movimentos.total) > 0 || Number(abastecimentos.total) > 0) {
+        throw new AppError(409, 'TRIP_HAS_LINKED_RECORDS', 'Esta viagem possui movimentações ou abastecimentos vinculados. Revise os registros antes de excluí-la.');
+      }
+      await connection.query('UPDATE viagens SET Ativo = 0 WHERE Id = ? AND Ativo = 1', [id]);
+      await connection.commit();
+    } catch (error) { await connection.rollback(); throw error; } finally { connection.release(); }
+    res.status(204).end();
+  }));
   return router;
 }

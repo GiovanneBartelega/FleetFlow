@@ -126,6 +126,30 @@ object ViagemRepository {
 
     suspend fun buscar(id: String): ViagemEntity? = dao.buscar(id)
 
+    // Só remove a cópia local depois da confirmação do servidor. Operações ainda
+    // pendentes precisam ser resolvidas primeiro, para que não se percam dados.
+    suspend fun apagarViagem(id: String) = envio.withLock {
+        val viagem = dao.buscar(id) ?: throw ViagemValidacaoException("Viagem não encontrada neste aparelho.")
+        if (viagem.status != StatusViagem.ENCERRADA) {
+            throw ViagemValidacaoException("Somente viagens encerradas podem ser apagadas.")
+        }
+        if (viagem.situacaoSync != SituacaoSync.SINCRONIZADA || fila.listarDoRegistro(id).isNotEmpty()) {
+            throw ViagemValidacaoException("Resolva as pendências de sincronização antes de apagar esta viagem.")
+        }
+        val idServidor = viagem.idServidor
+            ?: throw ViagemValidacaoException("A viagem ainda não foi sincronizada com o servidor.")
+        val resposta = try {
+            api.apagarViagem(idServidor)
+        } catch (e: IOException) {
+            throw ViagemApiException("Sem conexão com o servidor. Conecte-se e tente novamente.")
+        }
+        if (!resposta.isSuccessful) throw ViagemApiException(lerErro(resposta).mensagem)
+        db.withTransaction {
+            val atual = dao.buscar(id)
+            if (atual != null && fila.listarDoRegistro(id).isEmpty()) dao.apagarViagens(listOf(id))
+        }
+    }
+
     fun sincronizarAgora() {
         if (::appContext.isInitialized) SyncScheduler.enviarAgora(appContext)
     }
