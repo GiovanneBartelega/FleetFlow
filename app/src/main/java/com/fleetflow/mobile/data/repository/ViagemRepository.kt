@@ -247,8 +247,8 @@ object ViagemRepository {
     // Escrita: sempre no Room primeiro, com a operação na fila
     // ---------------------------------------------------------------
 
-    // A API usa o usuário logado como motorista; motoristaId e motoristaNome são só para a
-    // tela mostrar quem abriu.
+    // Guarda o motorista na viagem e no corpo da fila para a API não substituí-lo
+    // pelo usuário que abriu a viagem, inclusive quando o envio ocorre depois.
     suspend fun abrir(
         veiculo: VeiculoDto,
         rota: RotaEntity,
@@ -287,6 +287,7 @@ object ViagemRepository {
         val corpo = AbrirViagemRequestDto(
             rotaId = rota.id,
             veiculoId = veiculo.id,
+            motoristaId = motoristaId,
             hodometroInicial = hodometroInicial,
             dataAbertura = dataAbertura,
         )

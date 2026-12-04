@@ -11,6 +11,7 @@ import { AppError } from './errors.js';
 // aqui para o app montar a navegação dinâmica a partir de GET /api/auth/me.
 export const PERMISSION_MATRIX = {
   usuarios: { Administrador: 'E' },
+  motoristas: { Administrador: 'E', GestorFrota: 'E' },
   categorias: { Administrador: 'E', Financeiro: 'E', GestorFrota: 'L' },
   formasPagamento: { Administrador: 'E', Financeiro: 'E', GestorFrota: 'L' },
   movimentacoes: { Administrador: 'E', Financeiro: 'E' },

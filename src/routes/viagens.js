@@ -99,7 +99,18 @@ export function viagensRouter({ pool }) {
     try {
       await connection.beginTransaction();
       await assertActive(connection, 'rotas', body.rotaId, 'Rota');
-      await assertActive(connection, 'usuarios', motoristaId, 'Motorista');
+      // Quando um gestor escolhe outro condutor, ele deve ser uma conta ativa
+      // de motorista. Preservamos a abertura para si próprio já existente.
+      if (body.motoristaId && motoristaId !== req.user.id) {
+        const [drivers] = await connection.query(
+          `SELECT u.Id FROM usuarios u JOIN perfis p ON p.Id = u.PerfilId
+           WHERE u.Id = ? AND u.Ativo = 1 AND u.Status = 'Ativo'
+             AND p.Ativo = 1 AND p.Nome = 'OperadorMotorista'`, [motoristaId],
+        );
+        if (!drivers.length) throw new AppError(400, 'INVALID_REFERENCE', 'Motorista não encontrado ou inativo.');
+      } else {
+        await assertActive(connection, 'usuarios', motoristaId, 'Motorista');
+      }
       const [vehicles] = await connection.query('SELECT * FROM veiculos WHERE Id = ? AND Ativo = 1 FOR UPDATE', [body.veiculoId]);
       const vehicle = vehicles[0];
       if (!vehicle) throw new AppError(400, 'INVALID_REFERENCE', 'Veículo não encontrado ou inativo.');

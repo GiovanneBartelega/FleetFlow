@@ -31,6 +31,7 @@ import com.fleetflow.mobile.data.repository.FinanceRepository
 import com.fleetflow.mobile.data.repository.FrotaRepository
 import com.fleetflow.mobile.data.repository.PainelRepository
 import com.fleetflow.mobile.data.repository.RotasRepository
+import com.fleetflow.mobile.data.repository.MotoristasRepository
 import com.fleetflow.mobile.data.repository.ViagemRepository
 import com.fleetflow.mobile.data.repository.ViagensRepository
 import com.fleetflow.mobile.data.sync.Conectividade
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
                     FrotaRepository.clear()
                     ViagensRepository.limparEstado()
                     RotasRepository.limparEstado()
+                    MotoristasRepository.limpar()
                     usuario = null
                     telaAtual = Tela.Login
                 }

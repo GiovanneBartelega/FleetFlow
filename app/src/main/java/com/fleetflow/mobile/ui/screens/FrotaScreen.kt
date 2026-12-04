@@ -99,6 +99,7 @@ fun FrotaScreen(
     mostrarOrdens: Boolean = true,
     onRotasClick: (() -> Unit)? = null,
     onAlertasClick: (() -> Unit)? = null,
+    onMotoristasClick: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -155,6 +156,7 @@ fun FrotaScreen(
             snackbar = snackbar,
             onRotasClick = onRotasClick,
             onAlertasClick = onAlertasClick,
+            onMotoristasClick = onMotoristasClick,
             onTentarDeNovo = { recarregar() },
             onNovoVeiculo = { veiculoSelecionado = null; erroFormulario = null; tela = FrotaTela.VEICULO },
             onVeiculo = { veiculoSelecionado = it; erroFormulario = null; tela = FrotaTela.VEICULO },
@@ -195,6 +197,7 @@ private fun FrotaLista(
     snackbar: SnackbarHostState,
     onRotasClick: (() -> Unit)?,
     onAlertasClick: (() -> Unit)?,
+    onMotoristasClick: (() -> Unit)?,
     onTentarDeNovo: () -> Unit,
     onNovoVeiculo: () -> Unit,
     onVeiculo: (VeiculoDto) -> Unit,
@@ -247,6 +250,13 @@ private fun FrotaLista(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
             ) {
+                if (onMotoristasClick != null) {
+                    item {
+                        OutlinedButton(onClick = onMotoristasClick, modifier = Modifier.fillMaxWidth()) {
+                            Text("Motoristas")
+                        }
+                    }
+                }
                 if (FrotaRepository.semConexao) {
                     item { AvisoSemConexao(salvoEm = FrotaRepository.salvoEm, onTentarDeNovo = onTentarDeNovo) }
                 }

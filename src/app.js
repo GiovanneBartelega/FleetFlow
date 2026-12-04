@@ -12,6 +12,7 @@ import { dividasRouter } from './routes/dividas.js';
 import { formasPagamentoRouter } from './routes/formasPagamento.js';
 import { movimentacoesRouter } from './routes/movimentacoes.js';
 import { perfisRouter, usuariosRouter } from './routes/usuarios.js';
+import { motoristasRouter } from './routes/motoristas.js';
 import { rotasRouter } from './routes/rotas.js';
 import { viagensRouter } from './routes/viagens.js';
 import { veiculosRouter } from './routes/veiculos.js';
@@ -49,6 +50,7 @@ export function createApp({ pool, config, verifyGoogleToken, logger = console })
   app.use('/api/auth', authRouter({ ...deps, verifyGoogleToken, authenticate: auth }));
   app.use('/api/perfis', auth, perfisRouter(deps));
   app.use('/api/usuarios', auth, usuariosRouter(deps));
+  app.use('/api/motoristas', auth, motoristasRouter(deps));
   app.use('/api/categorias', auth, categoriasRouter(deps));
   app.use('/api/formas-pagamento', auth, formasPagamentoRouter(deps));
   app.use('/api/dividas', auth, dividasRouter(deps));

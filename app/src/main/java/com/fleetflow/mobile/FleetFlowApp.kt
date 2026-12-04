@@ -200,6 +200,17 @@ fun FleetFlowApp(usuario: UserResponseDto, onLogout: () -> Unit) {
                             RotasScreen(somenteLeitura = !podeEditarFrota(perfil))
                         }
                     }
+                    "motoristas" -> if (podeEditarFrota(perfil)) {
+                        Column(Modifier.fillMaxSize()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { cadastro = null }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar para a Frota")
+                                }
+                                Text("Frota", style = MaterialTheme.typography.titleMedium)
+                            }
+                            Box(Modifier.weight(1f)) { MotoristasScreen() }
+                        }
+                    } else AcessoNegadoScreen(onVoltarClick = { cadastro = null })
                     // Relatórios do Administrador: ele não tem a aba (limite de 5 abas) e abre pela Home.
                     "relatorios" -> RelatoriosScreen(
                         podeFinanceiro = podeVerRelatorioFinanceiro(perfil),
@@ -256,6 +267,7 @@ fun FleetFlowApp(usuario: UserResponseDto, onLogout: () -> Unit) {
                         podeEditar = podeEditarFrota(perfil),
                         onRotasClick = { cadastro = "rotas" },
                         onAlertasClick = { cadastro = "alertas" },
+                        onMotoristasClick = if (podeEditarFrota(perfil)) ({ cadastro = "motoristas" }) else null,
                     )
                     // Motorista: vê a frota só para consulta e sem as ordens de serviço,
                     // porque a API não libera manutenção para esse perfil.

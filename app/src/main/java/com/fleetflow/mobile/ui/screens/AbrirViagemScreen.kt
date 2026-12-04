@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fleetflow.mobile.data.local.StatusViagem
@@ -38,12 +39,13 @@ import com.fleetflow.mobile.data.local.ViagemEntity
 import com.fleetflow.mobile.data.model.UserResponseDto
 import com.fleetflow.mobile.data.repository.FrotaRepository
 import com.fleetflow.mobile.data.repository.RegrasViagem
+import com.fleetflow.mobile.data.repository.MotoristasRepository
 import com.fleetflow.mobile.data.repository.ViagemRepository
 import com.fleetflow.mobile.ui.components.AppDropdown
 import kotlinx.coroutines.launch
 
 // Abrir viagem (protótipo, tela 19): três campos, veículo, rota e hodômetro inicial.
-// O motorista é sempre quem está logado: a API abre a viagem para o próprio usuário.
+// Gestor/administrador escolhem um motorista cadastrado; o motorista usa seu próprio usuário.
 // Funciona sem internet: grava no aparelho e entra na fila de sincronização.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,12 +55,27 @@ fun AbrirViagemScreen(
     onAberta: (ViagemEntity) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val podeSelecionarMotorista = usuario.perfil.nome in listOf("Administrador", "GestorFrota")
+    var erroMotoristas by remember { mutableStateOf<String?>(null) }
+    var carregandoMotoristas by remember { mutableStateOf(false) }
     val rotas by remember { ViagemRepository.observarRotas() }.collectAsState(initial = emptyList())
     val viagens by remember { ViagemRepository.observarViagens() }.collectAsState(initial = emptyList())
 
     // Ao abrir a tela, baixa de novo rotas e viagens (ideia do Douglas): a rota cadastrada
     // há pouco em Frota › Rotas já aparece no seletor. Sem internet, ficam as do aparelho.
     LaunchedEffect(Unit) { ViagemRepository.carregar() }
+    LaunchedEffect(usuario.id) {
+        if (podeSelecionarMotorista) {
+            MotoristasRepository.init(context)
+            carregandoMotoristas = true
+            try { MotoristasRepository.carregar() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: java.io.IOException) { erroMotoristas = "Sem conexão para carregar motoristas. Conecte-se para carregar a lista." }
+            catch (e: Exception) { erroMotoristas = e.message ?: "Não foi possível carregar os motoristas." }
+            finally { carregandoMotoristas = false }
+        }
+    }
 
     // Só aparecem veículos disponíveis e sem viagem aberta no aparelho, inclusive as que
     // ainda não subiram para o servidor.
@@ -69,6 +86,7 @@ fun AbrirViagemScreen(
 
     var veiculoRotulo by remember { mutableStateOf<String?>(null) }
     var rotaRotulo by remember { mutableStateOf<String?>(null) }
+    var motoristaRotulo by remember { mutableStateOf<String?>(null) }
     var hodometro by remember { mutableStateOf("") }
     var tentouSalvar by remember { mutableStateOf(false) }
     var salvando by remember { mutableStateOf(false) }
@@ -76,6 +94,9 @@ fun AbrirViagemScreen(
 
     val veiculo = veiculoRotulo?.let { veiculosPorRotulo[it] }
     val rota = rotaRotulo?.let { rotasPorRotulo[it] }
+    // O e-mail diferencia pessoas com nomes iguais.
+    val motoristasPorRotulo = MotoristasRepository.motoristas.associateBy { "${it.nome} (${it.email})" }
+    val motorista = motoristaRotulo?.let { motoristasPorRotulo[it] }
     val hodometroNumero = hodometro.toIntOrNull()
     // Inclui as viagens do aparelho que a frota ainda não recebeu, como no repositório.
     val ultimoRegistrado = veiculo?.let { v ->
@@ -163,15 +184,25 @@ fun AbrirViagemScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
-                value = usuario.nome,
-                onValueChange = {},
-                label = { Text("Motorista") },
-                readOnly = true,
-                enabled = false,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (podeSelecionarMotorista) {
+                if (carregandoMotoristas) Text("Carregando motoristas...")
+                erroMotoristas?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (!carregandoMotoristas && motoristasPorRotulo.isEmpty() && erroMotoristas == null) {
+                    Text("Nenhum motorista cadastrado. Acesse Frota › Motoristas para cadastrar.")
+                }
+                AppDropdown(
+                    label = "Motorista",
+                    options = motoristasPorRotulo.keys.toList(),
+                    selected = motoristaRotulo,
+                    onSelected = { motoristaRotulo = it },
+                )
+                if (tentouSalvar && motorista == null) CampoObrigatorio()
+            } else {
+                OutlinedTextField(
+                    value = usuario.nome, onValueChange = {}, label = { Text("Motorista") },
+                    readOnly = true, enabled = false, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             Button(
                 onClick = {
@@ -180,10 +211,10 @@ fun AbrirViagemScreen(
                     val v = veiculo
                     val r = rota
                     val km = hodometroNumero
-                    if (v == null || r == null || km == null || erroHodometro != null) return@Button
+                    if (v == null || r == null || km == null || erroHodometro != null || (podeSelecionarMotorista && motorista == null)) return@Button
                     salvando = true
                     scope.launch {
-                        runCatching { ViagemRepository.abrir(v, r, km, usuario.id, usuario.nome) }
+                        runCatching { ViagemRepository.abrir(v, r, km, motorista?.id ?: usuario.id, motorista?.nome ?: usuario.nome) }
                             .onSuccess { onAberta(it) }
                             .onFailure { erro = it.message ?: "Não foi possível abrir a viagem" }
                         salvando = false
