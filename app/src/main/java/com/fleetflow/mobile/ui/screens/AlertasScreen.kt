@@ -1,121 +1,171 @@
 package com.fleetflow.mobile.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fleetflow.mobile.data.repository.AlertaFrota
 import com.fleetflow.mobile.data.repository.FrotaRepository
 import com.fleetflow.mobile.data.repository.GravidadeAlerta
 import com.fleetflow.mobile.data.repository.RegrasAlertas
-import com.fleetflow.mobile.ui.theme.AmbarAlerta
-import com.fleetflow.mobile.ui.theme.BackgroundTela
-import com.fleetflow.mobile.ui.theme.FundoInsight
-import com.fleetflow.mobile.ui.theme.TextoPrincipal
-import com.fleetflow.mobile.ui.theme.TextoSecundario
-import com.fleetflow.mobile.ui.theme.Vermelho
-import com.fleetflow.mobile.ui.theme.VermelhoSuave
+import com.fleetflow.mobile.ui.components.FfAviso
+import com.fleetflow.mobile.ui.components.FfBotaoIcone
+import com.fleetflow.mobile.ui.components.FfCartao
+import com.fleetflow.mobile.ui.components.FfChip
+import com.fleetflow.mobile.ui.components.FfEsqueleto
+import com.fleetflow.mobile.ui.components.FfFiltros
+import com.fleetflow.mobile.ui.components.FfIndicador
+import com.fleetflow.mobile.ui.components.FfLinha
+import com.fleetflow.mobile.ui.components.FfPlaca
+import com.fleetflow.mobile.ui.components.FfTopo
+import com.fleetflow.mobile.ui.components.FfVazio
+import com.fleetflow.mobile.ui.components.MargemTela
+import com.fleetflow.mobile.ui.components.TamanhoPlaca
+import com.fleetflow.mobile.ui.components.Tom
+import com.fleetflow.mobile.ui.components.atualizadoEm
+import com.fleetflow.mobile.ui.components.ffEntrada
+import com.fleetflow.mobile.ui.icons.FfIcons
+import com.fleetflow.mobile.ui.theme.FfTheme
+import kotlinx.coroutines.launch
 
+// Alertas da frota calculados no aparelho com os dados de cada veículo: licenciamento e
+// seguro vencendo (30 dias) e manutenção pelo km (500 km). Funciona sem internet.
 @Composable
-fun AlertasScreen() {
-    // Recalcula sozinho quando a lista de veículos muda.
-    val alertas by remember {
-        derivedStateOf { RegrasAlertas.gerar(FrotaRepository.veiculos.toList()) }
+fun AlertasScreen(incluirOrdens: Boolean = true, onVoltar: (() -> Unit)? = null) {
+    if (onVoltar != null) BackHandler { onVoltar() }
+    val cores = FfTheme.cores
+    val scope = rememberCoroutineScope()
+    var filtro by rememberSaveable { mutableStateOf("") }   // "", "doc", "man"
+    var erro by remember { mutableStateOf<String?>(null) }
+
+    suspend fun carregar() {
+        erro = null
+        runCatching { FrotaRepository.carregar(incluirOrdens = incluirOrdens) }
+            .onFailure { if (it !is java.io.IOException) erro = it.message }
     }
+    LaunchedEffect(Unit) { carregar() }
 
-    // Erro da API (sessão expirada, por exemplo) não derruba o app: fica a cópia salva.
-    LaunchedEffect(Unit) { runCatching { FrotaRepository.carregar() } }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BackgroundTela)
-            .statusBarsPadding()
-            .padding(16.dp),
-    ) {
-        Text(
-            "Alertas da frota",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextoPrincipal,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Documentos e manutenções que pedem atenção.",
-            fontSize = 14.sp,
-            color = TextoSecundario,
-        )
-        if (FrotaRepository.semConexao) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Sem conexão: mostrando os últimos dados salvos.",
-                fontSize = 13.sp,
-                color = AmbarAlerta,
-            )
+    val veiculos = FrotaRepository.veiculos.toList()
+    val todos = remember(veiculos) { RegrasAlertas.gerar(veiculos) }
+    val alertas = todos.filter { a ->
+        when (filtro) {
+            "doc" -> !a.titulo.startsWith("Manuten")
+            "man" -> a.titulo.startsWith("Manuten")
+            else -> true
         }
-        Spacer(Modifier.height(16.dp))
+    }
+    val urgentes = todos.count { it.gravidade == GravidadeAlerta.VENCIDO }
 
-        when {
-            FrotaRepository.carregando && alertas.isEmpty() ->
-                CircularProgressIndicator(color = AmbarAlerta)
-
-            alertas.isEmpty() ->
-                Text("Nenhum alerta no momento.", fontSize = 15.sp, color = TextoSecundario)
-
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(alertas) { alerta -> CartaoAlerta(alerta) }
+    Column(Modifier.fillMaxSize()) {
+        FfTopo("Alertas", subtitulo = if (todos.isEmpty()) "Nada pedindo atenção" else "${todos.size} pedindo atenção", onVoltar = onVoltar) {
+            FfBotaoIcone(FfIcons.Atualizar, "Atualizar", { scope.launch { carregar() } })
+        }
+        if (FrotaRepository.carregando) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = cores.destaque, trackColor = cores.linha)
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = MargemTela, end = MargemTela, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item(key = "resumo") {
+                Row(Modifier.widthIn(max = 720.dp).ffEntrada(0), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FfIndicador("Urgentes", "$urgentes", Modifier.weight(1f), icone = FfIcons.AlertaCirculo, tom = Tom.SAIDA)
+                    FfIndicador("Em breve", "${todos.size - urgentes}", Modifier.weight(1f), icone = FfIcons.Relogio, tom = Tom.ALERTA)
+                }
+            }
+            item(key = "filtros") {
+                FfFiltros(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    FfChip("Todos", filtro.isEmpty(), { filtro = "" }, contagem = todos.size)
+                    FfChip("Documentos", filtro == "doc", { filtro = if (filtro == "doc") "" else "doc" }, icone = FfIcons.Documento)
+                    FfChip("Manutenção", filtro == "man", { filtro = if (filtro == "man") "" else "man" }, icone = FfIcons.Manutencao)
+                }
+            }
+            if (FrotaRepository.semConexao) {
+                item(key = "offline") {
+                    FfAviso(
+                        FrotaRepository.salvoEm?.let { "Sem conexão. Alertas calculados com a frota salva ${atualizadoEm(it)}." }
+                            ?: "Sem conexão e ainda não há frota salva no aparelho.",
+                        Modifier.widthIn(max = 720.dp),
+                        tom = Tom.ALERTA,
+                        icone = FfIcons.SemSinal,
+                    )
+                }
+            }
+            erro?.let { e ->
+                item(key = "erro") { FfAviso(e, Modifier.widthIn(max = 720.dp), tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo, acao = "Tentar de novo", onAcao = { scope.launch { carregar() } }) }
+            }
+            if (veiculos.isEmpty() && FrotaRepository.carregando) {
+                items(3, key = { "esq$it" }) { FfEsqueleto(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(72.dp), RoundedCornerShape(16.dp)) }
+            } else if (alertas.isEmpty()) {
+                item(key = "vazio") {
+                    FfVazio(
+                        titulo = "Tudo em dia",
+                        mensagem = "Nenhum documento vencendo e nenhuma manutenção perto do limite.",
+                        icone = FfIcons.CheckCirculo,
+                    )
+                }
+            }
+            val grupos = alertas.groupBy { it.gravidade }
+            listOf(GravidadeAlerta.VENCIDO, GravidadeAlerta.ATENCAO).forEach { g ->
+                val doGrupo = grupos[g].orEmpty()
+                if (doGrupo.isNotEmpty()) {
+                    item(key = "titulo-$g") {
+                        Text(
+                            if (g == GravidadeAlerta.VENCIDO) "URGENTE" else "EM BREVE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (g == GravidadeAlerta.VENCIDO) cores.saidaTinta else cores.destaqueTinta,
+                            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp, start = 4.dp),
+                        )
+                    }
+                    items(doGrupo, key = { "${it.veiculoId}-${it.titulo}" }) { a -> CartaoAlerta(a, Modifier.widthIn(max = 720.dp)) }
+                }
+            }
+            item(key = "nota") {
+                Text(
+                    "Documentos avisam com até 30 dias; manutenção, a partir de 500 km do intervalo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cores.tinta3,
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CartaoAlerta(alerta: AlertaFrota) {
-    val vencido = alerta.gravidade == GravidadeAlerta.VENCIDO
-    val cor = if (vencido) Vermelho else AmbarAlerta
-    val fundo = if (vencido) VermelhoSuave else FundoInsight
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = fundo),
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = cor)
-            Column {
-                Text(alerta.titulo, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextoPrincipal)
-                Text("${alerta.placa} — ${alerta.detalhe}", fontSize = 14.sp, color = TextoSecundario)
-            }
-        }
+private fun CartaoAlerta(a: AlertaFrota, modifier: Modifier = Modifier) {
+    val vencido = a.gravidade == GravidadeAlerta.VENCIDO
+    FfCartao(modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
+        FfLinha(
+            titulo = a.titulo,
+            subtitulo = a.detalhe,
+            icone = if (a.titulo.startsWith("Manuten")) FfIcons.Manutencao else FfIcons.Documento,
+            tom = if (vencido) Tom.SAIDA else Tom.ALERTA,
+            final = { FfPlaca(a.placa, tamanho = TamanhoPlaca.PEQUENA) },
+        )
     }
 }

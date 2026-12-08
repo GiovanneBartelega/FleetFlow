@@ -1,20 +1,35 @@
 package com.fleetflow.mobile
 
+import android.graphics.Color as CorAndroid
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,9 +37,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.fleetflow.mobile.data.model.UserResponseDto
+import com.fleetflow.mobile.data.prefs.Aparencia
+import com.fleetflow.mobile.data.prefs.PreferenciasApp
 import com.fleetflow.mobile.data.repository.ApiException
 import com.fleetflow.mobile.data.repository.AuthRepository
 import com.fleetflow.mobile.data.repository.FinanceRepository
@@ -40,17 +58,17 @@ import com.fleetflow.mobile.ui.screens.AcessoNegadoScreen
 import com.fleetflow.mobile.ui.screens.AguardandoScreen
 import com.fleetflow.mobile.ui.screens.LoginScreen
 import com.fleetflow.mobile.ui.screens.MovimentacaoRepo
-import com.fleetflow.mobile.ui.screens.WelcomeScreen
-import com.fleetflow.mobile.ui.theme.BackgroundTela
 import com.fleetflow.mobile.ui.theme.FleetFlowTheme
-import com.fleetflow.mobile.ui.theme.Petroleo
+import com.fleetflow.mobile.ui.theme.Marinho
+import com.fleetflow.mobile.ui.theme.TemaApp
 import kotlinx.coroutines.launch
 import java.io.IOException
 
 // Antes do login, o MainActivity decide a tela. Depois, quem manda é o FleetFlowApp.
+// A antiga tela de boas-vindas saiu: a abertura nativa do Android (logo no fundo marinho)
+// fica na tela enquanto a sessão é conferida, e o app vai direto para o Login ou para o Início.
 sealed class Tela {
     object Carregando : Tela()      // conferindo se já existe uma sessão salva
-    object Boasvindas : Tela()
     object Login : Tela()
     object Aguardando : Tela()
     object ContaBloqueada : Tela()  // conta bloqueada ou desativada pelo administrador
@@ -64,9 +82,23 @@ private fun telaPara(user: UserResponseDto): Tela = when (user.status) {
     else -> Tela.ContaBloqueada
 }
 
+// Véus das barras do sistema nos Androids antigos, onde o ícone escuro na barra não existe.
+private val VEU_CLARO = CorAndroid.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val VEU_ESCURO = CorAndroid.argb(0x80, 0x1b, 0x1b, 0x1b)
+
 class MainActivity : ComponentActivity() {
+
+    // Segura a abertura nativa enquanto a sessão é conferida (no máximo 1,5 s).
+    @Volatile
+    private var conferindoSessao = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        val abertura = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val inicio = SystemClock.elapsedRealtime()
+        abertura.setKeepOnScreenCondition {
+            conferindoSessao && SystemClock.elapsedRealtime() - inicio < 1500
+        }
         enableEdgeToEdge()
 
         FinanceRepository.init(applicationContext)
@@ -82,16 +114,45 @@ class MainActivity : ComponentActivity() {
         // Fila de sincronização: tenta agora e, depois, a cada 15 minutos quando houver rede.
         SyncScheduler.agendarPeriodico(applicationContext)
         SyncScheduler.enviarAgora(applicationContext)
+
+        // "Remover animações" do Android também liga o modo sem animação do app.
+        val animacoesDoSistemaDesligadas = runCatching {
+            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+
         setContent {
-            FleetFlowTheme {
-                val authRepository = remember { AuthRepository(applicationContext) }
-                val scope = rememberCoroutineScope()
+            val aparencia by remember { PreferenciasApp.aparencia(applicationContext) }
+                .collectAsState(initial = Aparencia())
+            val sistemaEscuro = isSystemInDarkTheme()
+            val escuro = when (aparencia.tema) {
+                TemaApp.SISTEMA -> sistemaEscuro
+                TemaApp.CLARO -> false
+                TemaApp.ESCURO -> true
+            }
 
-                // Começa conferindo a sessão. Antes começava nas boas-vindas e trocava de
-                // tela quando a resposta chegava, e a tela de boas-vindas "piscava".
-                var telaAtual by remember { mutableStateOf<Tela>(Tela.Carregando) }
-                var usuario by remember { mutableStateOf<UserResponseDto?>(null) }
+            val authRepository = remember { AuthRepository(applicationContext) }
+            val scope = rememberCoroutineScope()
 
+            var telaAtual by remember { mutableStateOf<Tela>(Tela.Carregando) }
+            var usuario by remember { mutableStateOf<UserResponseDto?>(null) }
+
+            // Ícones da barra de status: claros sobre o marinho (login e carregando) e no
+            // tema escuro; escuros sobre o fundo claro do app.
+            val iconesClaros = escuro || telaAtual is Tela.Login || telaAtual is Tela.Carregando
+            DisposableEffect(iconesClaros, escuro) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (iconesClaros) SystemBarStyle.dark(CorAndroid.TRANSPARENT)
+                    else SystemBarStyle.light(CorAndroid.TRANSPARENT, CorAndroid.TRANSPARENT),
+                    navigationBarStyle = if (escuro) SystemBarStyle.dark(VEU_ESCURO)
+                    else SystemBarStyle.light(VEU_CLARO, VEU_ESCURO),
+                )
+                onDispose { }
+            }
+
+            FleetFlowTheme(
+                darkTheme = escuro,
+                reduzirAnimacoes = aparencia.reduzirAnimacoes || animacoesDoSistemaDesligadas,
+            ) {
                 fun entrar(user: UserResponseDto) {
                     usuario = user
                     PainelRepository.usarConta(user.id)
@@ -117,10 +178,19 @@ class MainActivity : ComponentActivity() {
                     telaAtual = Tela.Login
                 }
 
+                // Confere a sessão de novo (botão "Verificar de novo" da tela de espera).
+                fun conferirSessao() {
+                    scope.launch {
+                        val user = authRepository.getCurrentUser().getOrNull()
+                        if (user != null) entrar(user)
+                    }
+                }
+
                 // Sessão que sobrevive a fechar o app (US15).
                 LaunchedEffect(Unit) {
                     if (!authRepository.isLoggedIn()) {
-                        telaAtual = Tela.Boasvindas
+                        telaAtual = Tela.Login
+                        conferindoSessao = false
                         return@LaunchedEffect
                     }
                     val resultado = authRepository.getCurrentUser()
@@ -142,31 +212,40 @@ class MainActivity : ComponentActivity() {
                         erro is ApiException && (erro.code == "ACCOUNT_BLOCKED" || erro.code == "ACCOUNT_DISABLED") -> Tela.ContaBloqueada
                         else -> Tela.Login   // sessão expirada ou inválida
                     }
+                    conferindoSessao = false
                 }
 
-                when (telaAtual) {
-                    is Tela.Carregando -> TelaCarregando()
+                // Troca de tela com um esmaecer curto (sem deslizar).
+                AnimatedContent(
+                    targetState = telaAtual,
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                    label = "tela",
+                ) { tela ->
+                    when (tela) {
+                        is Tela.Carregando -> TelaCarregando()
 
-                    is Tela.Boasvindas -> WelcomeScreen(onComecarClick = { telaAtual = Tela.Login })
+                        is Tela.Login -> LoginScreen(
+                            onAccountPending = { telaAtual = Tela.Aguardando },
+                            onAccountBlocked = { telaAtual = Tela.ContaBloqueada },
+                            onUserLoginSuccess = { user -> entrar(user) },
+                        )
 
-                    is Tela.Login -> LoginScreen(
-                        onAccountPending = { telaAtual = Tela.Aguardando },
-                        onAccountBlocked = { telaAtual = Tela.ContaBloqueada },
-                        onUserLoginSuccess = { user -> entrar(user) }
-                    )
+                        is Tela.Aguardando -> AguardandoScreen(
+                            onSairClick = { sair() },
+                            onVerificar = { conferirSessao() },
+                        )
 
-                    is Tela.Aguardando -> AguardandoScreen(onSairClick = { sair() })
+                        is Tela.ContaBloqueada -> AcessoNegadoScreen(
+                            titulo = "Conta bloqueada",
+                            mensagem = "Sua conta foi bloqueada ou desativada. Fale com o administrador do FleetFlow.",
+                            textoBotao = "Sair",
+                            onVoltarClick = { sair() },
+                        )
 
-                    is Tela.ContaBloqueada -> AcessoNegadoScreen(
-                        titulo = "Conta bloqueada",
-                        mensagem = "Sua conta foi bloqueada ou desativada. Fale com o administrador do FleetFlow.",
-                        textoBotao = "Sair",
-                        onVoltarClick = { sair() }
-                    )
-
-                    // A partir daqui, as abas vêm do perfil que o backend mandou.
-                    is Tela.App -> usuario?.let { u ->
-                        FleetFlowApp(usuario = u, onLogout = { sair() })
+                        // A partir daqui, as abas vêm do perfil que o backend mandou.
+                        is Tela.App -> usuario?.let { u ->
+                            FleetFlowApp(usuario = u, onLogout = { sair() })
+                        }
                     }
                 }
             }
@@ -174,15 +253,26 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Continuação da abertura nativa: mesmo fundo e mesma logo, com o indicador de progresso
+// (só aparece se a conferência da sessão passar de 1,5 s, por exemplo com rede lenta).
 @Composable
 private fun TelaCarregando() {
-    Column(
-        modifier = Modifier.fillMaxSize().background(BackgroundTela),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("FleetFlow", color = Petroleo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(24.dp))
-        CircularProgressIndicator(color = Petroleo)
+    Box(Modifier.fillMaxSize().background(Marinho.c700), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Image(
+                painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = "FleetFlow",
+                modifier = Modifier.size(240.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.secondary,
+                trackColor = Marinho.c600,
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(28.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Conferindo sua sessão…", color = Marinho.c200, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }

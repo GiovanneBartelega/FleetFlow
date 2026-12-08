@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- F do FleetFlow para o ícone temático do Android 13+. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M35.37,35.19H73.24V40.7H42.62V48.89H61.1V54.47H42.62V73.02H35.37Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M68.2,37.73a5.04,5.04 0,1 1,10.07,0a5.04,5.04 0,1 1,-10.07,0Z" />
+</vector>

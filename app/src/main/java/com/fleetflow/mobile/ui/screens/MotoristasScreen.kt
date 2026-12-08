@@ -1,126 +1,346 @@
 package com.fleetflow.mobile.ui.screens
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import android.util.Patterns
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fleetflow.mobile.data.model.CadastrarMotoristaDto
+import com.fleetflow.mobile.data.model.MotoristaDto
 import com.fleetflow.mobile.data.repository.MotoristasRepository
+import com.fleetflow.mobile.ui.components.FfAvatar
+import com.fleetflow.mobile.ui.components.FfAviso
+import com.fleetflow.mobile.ui.components.FfBotao
+import com.fleetflow.mobile.ui.components.FfBotaoIcone
+import com.fleetflow.mobile.ui.components.FfCampo
+import com.fleetflow.mobile.ui.components.FfCampoData
+import com.fleetflow.mobile.ui.components.FfCartao
+import com.fleetflow.mobile.ui.components.FfChip
+import com.fleetflow.mobile.ui.components.FfEspacoFab
+import com.fleetflow.mobile.ui.components.FfEsqueleto
+import com.fleetflow.mobile.ui.components.FfFab
+import com.fleetflow.mobile.ui.components.FfRotuloGrupo
+import com.fleetflow.mobile.ui.components.FfSelo
+import com.fleetflow.mobile.ui.components.FfTelaFormulario
+import com.fleetflow.mobile.ui.components.FfTopo
+import com.fleetflow.mobile.ui.components.FfVazio
+import com.fleetflow.mobile.ui.components.Largura
+import com.fleetflow.mobile.ui.components.MargemTela
+import com.fleetflow.mobile.ui.components.Tom
+import com.fleetflow.mobile.ui.components.dataBr
+import com.fleetflow.mobile.ui.components.dataDaApi
+import com.fleetflow.mobile.ui.components.dataDaTela
+import com.fleetflow.mobile.ui.components.ffEntrada
+import com.fleetflow.mobile.ui.components.larguraJanela
+import com.fleetflow.mobile.ui.components.primeiroNome
+import com.fleetflow.mobile.ui.icons.FfIcons
+import com.fleetflow.mobile.ui.theme.FfTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
+// Motoristas (Administrador e Gestor de frota): cadastro de quem pode ser escolhido ao abrir
+// uma viagem. A lista vem da API e fica só na sessão; listar e cadastrar exigem conexão.
 @Composable
-fun MotoristasScreen() {
+fun MotoristasScreen(onVoltar: () -> Unit) {
+    BackHandler { onVoltar() }
+    val cores = FfTheme.cores
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var criando by remember { mutableStateOf(false) }
-    var carregando by remember { mutableStateOf(false) }
+    var criando by rememberSaveable { mutableStateOf(false) }
+    // Começa "carregando" para não piscar o estado vazio antes da primeira busca.
+    var carregando by remember { mutableStateOf(true) }
     var erro by remember { mutableStateOf<String?>(null) }
+    var semConexao by remember { mutableStateOf(false) }
     var mensagem by remember { mutableStateOf<String?>(null) }
+    var busca by rememberSaveable { mutableStateOf("") }
+
     fun carregar() {
         scope.launch {
             carregando = true
             erro = null
-            try { MotoristasRepository.carregar() }
-            catch (e: CancellationException) { throw e }
-            catch (e: IOException) { erro = "Sem conexão. Conecte-se para carregar os motoristas." }
-            catch (e: Exception) { erro = e.message ?: "Não foi possível carregar motoristas." }
-            finally { carregando = false }
+            semConexao = false
+            try {
+                MotoristasRepository.carregar()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                semConexao = true
+                erro = "Sem conexão. Conecte-se para carregar os motoristas."
+            } catch (e: Exception) {
+                erro = e.message ?: "Não foi possível carregar os motoristas."
+            } finally {
+                carregando = false
+            }
         }
     }
-    LaunchedEffect(Unit) { MotoristasRepository.init(context); carregar() }
-    Scaffold(floatingActionButton = {
-        FloatingActionButton(onClick = { criando = true }) { Icon(Icons.Filled.Add, "Cadastrar motorista") }
-    }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            Text("Motoristas", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 12.dp))
-            Text("Cadastre o e-mail que o motorista usará para entrar com Google e selecione-o ao abrir uma viagem.")
-            if (carregando) LinearProgressIndicator(Modifier.fillMaxWidth())
-            erro?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = { carregar() }) { Text("Tentar novamente") } }
-            mensagem?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp)) }
-            if (!carregando && erro == null && MotoristasRepository.motoristas.isEmpty()) {
-                Text("Nenhum motorista cadastrado. Toque em + para cadastrar.", modifier = Modifier.padding(top = 20.dp))
+    LaunchedEffect(Unit) {
+        MotoristasRepository.init(context)
+        carregar()
+    }
+
+    if (criando) {
+        FormularioMotorista(
+            onCancelar = { criando = false },
+            onSalvo = { nome ->
+                criando = false
+                busca = ""
+                mensagem = "${primeiroNome(nome)} foi cadastrado e já pode ser escolhido em Abrir viagem."
+            },
+        )
+        return
+    }
+
+    val todos = MotoristasRepository.motoristas.sortedBy { it.nome.lowercase() }
+    val termo = busca.trim()
+    val lista = todos.filter { termo.isEmpty() || it.nome.contains(termo, true) || it.email.contains(termo, true) }
+    val colunas = if (larguraJanela() == Largura.COMPACTA) 1 else 2
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            FfTopo(
+                "Motoristas",
+                subtitulo = when (todos.size) {
+                    0 -> "Escolhidos ao abrir uma viagem"
+                    1 -> "1 motorista cadastrado"
+                    else -> "${todos.size} motoristas cadastrados"
+                },
+                onVoltar = onVoltar,
+            ) {
+                FfBotaoIcone(FfIcons.Atualizar, "Atualizar", { carregar() }, enabled = !carregando)
             }
-            LazyColumn(contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(MotoristasRepository.motoristas, key = { it.id }) { motorista ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(motorista.nome, style = MaterialTheme.typography.titleMedium)
-                            Text(motorista.email, style = MaterialTheme.typography.bodyMedium)
-                            motorista.categoriaCnh?.let { Text("CNH: $it", style = MaterialTheme.typography.bodySmall) }
-                            motorista.validadeCnh?.let { Text("Validade: $it", style = MaterialTheme.typography.bodySmall) }
-                        }
+            if (carregando) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = cores.destaque, trackColor = cores.linha)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(colunas),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = MargemTela, end = MargemTela, top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (todos.size > 5) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfCampo(busca, { busca = it }, "Buscar por nome ou e-mail", icone = FfIcons.Buscar, modifier = Modifier.widthIn(max = 720.dp))
                     }
                 }
+                erro?.let { texto ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfAviso(
+                            if (semConexao && todos.isNotEmpty()) "Sem conexão. Mostrando os motoristas carregados antes." else texto,
+                            tom = Tom.ALERTA,
+                            icone = if (semConexao) FfIcons.SemSinal else FfIcons.AlertaCirculo,
+                            acao = "Tentar de novo",
+                            onAcao = { carregar() },
+                        )
+                    }
+                }
+                mensagem?.let { texto ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfAviso(texto, tom = Tom.ENTRADA, icone = FfIcons.CheckCirculo, acao = "OK", onAcao = { mensagem = null })
+                    }
+                }
+                if (todos.isEmpty() && carregando) {
+                    items(3) { FfEsqueleto(Modifier.fillMaxWidth().height(112.dp), RoundedCornerShape(20.dp)) }
+                } else if (lista.isEmpty() && erro == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfVazio(
+                            titulo = if (todos.isEmpty()) "Nenhum motorista cadastrado" else "Nenhum motorista encontrado",
+                            mensagem = if (todos.isEmpty()) {
+                                "Cadastre o motorista com o e-mail Google que ele usa para entrar. Depois ele aparece em Abrir viagem."
+                            } else {
+                                "Troque a busca."
+                            },
+                            icone = FfIcons.Usuarios,
+                            acao = if (todos.isEmpty()) "Cadastrar motorista" else null,
+                            onAcao = if (todos.isEmpty()) ({ criando = true }) else null,
+                        )
+                    }
+                }
+                itemsIndexed(lista, key = { _, m -> m.id }) { i, m ->
+                    CartaoMotorista(m, Modifier.ffEntrada(i.coerceAtMost(6)))
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) { FfEspacoFab() }
             }
         }
+        FfFab(
+            "Motorista",
+            FfIcons.UsuarioNovo,
+            { criando = true },
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(MargemTela),
+            descricao = "Cadastrar motorista",
+        )
     }
-    if (criando) FormularioMotorista(
-        onCancelar = { criando = false },
-        onSalvo = { criando = false; mensagem = "Motorista cadastrado. Ele já pode ser selecionado em Abrir viagem." },
-    )
 }
 
 @Composable
-private fun FormularioMotorista(onCancelar: () -> Unit, onSalvo: () -> Unit) {
+private fun CartaoMotorista(motorista: MotoristaDto, modifier: Modifier = Modifier) {
+    val cores = FfTheme.cores
+    FfCartao(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FfAvatar(motorista.nome)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(motorista.nome, style = MaterialTheme.typography.titleSmall, color = cores.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(motorista.email, style = MaterialTheme.typography.bodySmall, color = cores.tinta3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FfSelo(
+                motorista.categoriaCnh?.let { "CNH $it" } ?: "CNH não informada",
+                if (motorista.categoriaCnh != null) Tom.INFO else Tom.NEUTRO,
+                icone = FfIcons.Documento,
+            )
+            SeloValidadeCnh(motorista.validadeCnh)
+        }
+    }
+}
+
+// Mesma regra da CNH no Perfil: vencida em vermelho, até 30 dias em âmbar, depois em verde.
+@Composable
+private fun SeloValidadeCnh(validadeCnh: String?) {
+    val validade = dataDaApi(validadeCnh) ?: return
+    val hoje = LocalDate.now()
+    when {
+        validade.isBefore(hoje) -> FfSelo("Vencida em ${dataBr(validade)}", Tom.SAIDA, icone = FfIcons.AlertaCirculo)
+        validade.isBefore(hoje.plusDays(30)) -> FfSelo("Vence em ${dataBr(validade)}", Tom.ALERTA, icone = FfIcons.CalendarioCheck)
+        else -> FfSelo("Válida até ${dataBr(validade)}", Tom.ENTRADA, icone = FfIcons.CalendarioCheck)
+    }
+}
+
+// Usada também em Abrir viagem, para avisar ao escolher o motorista.
+internal fun MotoristaDto.cnhVencida(hoje: LocalDate = LocalDate.now()): Boolean =
+    dataDaApi(validadeCnh)?.isBefore(hoje) == true
+
+// Categorias aceitas pela API (schemas.js).
+private val CATEGORIAS_CNH = listOf("A", "B", "C", "D", "E", "AB", "AC", "AD", "AE")
+
+// Cadastro em tela cheia. A tela fica aberta até a API responder e mostra o erro se recusar.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FormularioMotorista(onCancelar: () -> Unit, onSalvo: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    var nome by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var cnh by remember { mutableStateOf("") }
-    var validade by remember { mutableStateOf("") }
+    var nome by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var categoria by rememberSaveable { mutableStateOf<String?>(null) }
+    var validade by rememberSaveable { mutableStateOf("") }
+    var tentou by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf<String?>(null) }
     var salvando by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { if (!salvando) onCancelar() },
-        title = { Text("Cadastrar motorista") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Informe o mesmo e-mail que o motorista usa para entrar com Google.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(nome, { nome = it.take(120) }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(email, { email = it.take(254) }, label = { Text("E-mail Google") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(cnh, { cnh = it.uppercase().take(2) }, label = { Text("Categoria CNH (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(validade, { validade = it.take(10) }, label = { Text("Validade CNH: DD/MM/AAAA (opcional)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), modifier = Modifier.fillMaxWidth())
-                erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    BackHandler { if (!salvando) onCancelar() }
+
+    val erroNome = if (nome.trim().length < 2) "Informe o nome completo do motorista." else null
+    val erroEmail = if (!Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()) "Informe um e-mail válido." else null
+
+    fun salvar() {
+        tentou = true
+        erro = null
+        if (salvando || erroNome != null || erroEmail != null) return
+        salvando = true
+        scope.launch {
+            try {
+                val dados = CadastrarMotoristaDto(
+                    nome = nome.trim(),
+                    email = email.trim(),
+                    categoriaCnh = categoria,
+                    validadeCnh = dataDaTela(validade)?.toString(),
+                )
+                MotoristasRepository.cadastrar(dados)
+                onSalvo(dados.nome)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                erro = "Sem conexão. Conecte-se para cadastrar o motorista."
+            } catch (e: Exception) {
+                erro = e.message ?: "Não foi possível cadastrar o motorista."
+            } finally {
+                salvando = false
             }
+        }
+    }
+
+    FfTelaFormulario(
+        titulo = "Novo motorista",
+        subtitulo = "Ele passa a aparecer em Abrir viagem",
+        onVoltar = { if (!salvando) onCancelar() },
+        rodape = {
+            FfBotao(
+                if (salvando) "Salvando..." else "Cadastrar motorista",
+                onClick = { salvar() },
+                modifier = Modifier.fillMaxWidth(),
+                icone = FfIcons.UsuarioNovo,
+                grande = true,
+                carregando = salvando,
+            )
         },
-        confirmButton = {
-            Button(enabled = !salvando, onClick = {
-                val data = if (validade.isBlank()) null else runCatching {
-                    LocalDate.parse(validade.trim(), DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT)).toString()
-                }.getOrNull()
-                erro = when {
-                    nome.trim().length < 2 -> "Informe o nome completo do motorista."
-                    !android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() -> "Informe um e-mail válido."
-                    validade.isNotBlank() && data == null -> "Informe uma data válida no formato DD/MM/AAAA."
-                    else -> null
-                }
-                if (erro == null) {
-                    salvando = true
-                    scope.launch {
-                        try {
-                            MotoristasRepository.cadastrar(CadastrarMotoristaDto(nome.trim(), email.trim(), cnh.trim().ifBlank { null }, data))
-                            onSalvo()
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: IOException) { erro = "Sem conexão. Conecte-se para cadastrar o motorista." }
-                        catch (e: Exception) { erro = e.message ?: "Não foi possível cadastrar o motorista." }
-                        finally { salvando = false }
-                    }
-                }
-            }) { Text(if (salvando) "Salvando..." else "Salvar") }
-        },
-        dismissButton = { TextButton(enabled = !salvando, onClick = onCancelar) { Text("Cancelar") } },
-    )
+    ) {
+        erro?.let { FfAviso(it, tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo) }
+        FfCampo(
+            nome,
+            { nome = it.take(120) },
+            "Nome completo",
+            icone = FfIcons.Usuario,
+            erro = if (tentou) erroNome else null,
+            teclado = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+        )
+        FfCampo(
+            email,
+            { email = it.filterNot(Char::isWhitespace).take(180) },
+            "E-mail Google",
+            placeholder = "nome@gmail.com",
+            icone = FfIcons.Email,
+            erro = if (tentou) erroEmail else null,
+            ajuda = "O mesmo e-mail que ele usa para entrar com Google.",
+            teclado = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+        )
+        FfRotuloGrupo("CNH (opcional)")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CATEGORIAS_CNH.forEach { c ->
+                FfChip(c, categoria == c, { categoria = if (categoria == c) null else c })
+            }
+        }
+        FfCampoData(validade, { validade = it }, "Validade da CNH", permitirLimpar = true)
+        FfAviso(
+            "Quando ele entrar com esse e-mail Google, a conta já abre como Motorista, sem esperar aprovação.",
+            tom = Tom.INFO,
+            icone = FfIcons.Info,
+        )
+    }
 }

@@ -1,327 +1,286 @@
 package com.fleetflow.mobile.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fleetflow.mobile.data.auth.AuthorizationManager
 import com.fleetflow.mobile.data.model.PerfilDto
 import com.fleetflow.mobile.data.model.UserResponseDto
 import com.fleetflow.mobile.data.repository.AuthRepository
-import com.fleetflow.mobile.ui.theme.*
+import com.fleetflow.mobile.nomeDoPerfil
+import com.fleetflow.mobile.ui.components.EstiloBotao
+import com.fleetflow.mobile.ui.components.FfAviso
+import com.fleetflow.mobile.ui.components.FfAvatar
+import com.fleetflow.mobile.ui.components.FfBotao
+import com.fleetflow.mobile.ui.components.FfBotaoIcone
+import com.fleetflow.mobile.ui.components.FfCartao
+import com.fleetflow.mobile.ui.components.FfChip
+import com.fleetflow.mobile.ui.components.FfConfirmar
+import com.fleetflow.mobile.ui.components.FfDivisor
+import com.fleetflow.mobile.ui.components.FfEsqueleto
+import com.fleetflow.mobile.ui.components.FfFiltros
+import com.fleetflow.mobile.ui.components.FfSelo
+import com.fleetflow.mobile.ui.components.FfTopo
+import com.fleetflow.mobile.ui.components.FfVazio
+import com.fleetflow.mobile.ui.components.MargemTela
+import com.fleetflow.mobile.ui.components.Tom
+import com.fleetflow.mobile.ui.components.ffEntrada
+import com.fleetflow.mobile.ui.icons.FfIcons
+import com.fleetflow.mobile.ui.theme.FfTheme
 import kotlinx.coroutines.launch
 
+// Usuários e acessos (só Administrador): aprovar quem pediu acesso e trocar o perfil.
+// Quem está aguardando aparece primeiro.
 @Composable
 fun UsuariosScreen(
     permissoes: Map<String, String?> = emptyMap(),
     onVoltarClick: () -> Unit
 ) {
+    BackHandler { onVoltarClick() }
+    val cores = FfTheme.cores
     val context = LocalContext.current
     val authRepository = remember { AuthRepository(context) }
-    val authorizationManager = remember(permissoes) { AuthorizationManager(permissoes) }
-    val coroutineScope = rememberCoroutineScope()
+    val autorizacao = remember(permissoes) { AuthorizationManager(permissoes) }
+    val scope = rememberCoroutineScope()
 
     var usuarios by remember { mutableStateOf<List<UserResponseDto>>(emptyList()) }
     var perfis by remember { mutableStateOf<List<PerfilDto>>(emptyList()) }
     var carregando by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var selectedUserForRoleChange by remember { mutableStateOf<UserResponseDto?>(null) }
-    var pendingRoleChange by remember { mutableStateOf<Pair<UserResponseDto, PerfilDto>?>(null) }
+    var erro by remember { mutableStateOf<String?>(null) }
+    var filtro by rememberSaveable { mutableStateOf("") }
+    var trocandoPerfil by remember { mutableStateOf<UserResponseDto?>(null) }
+    var confirmarTroca by remember { mutableStateOf<Pair<UserResponseDto, PerfilDto>?>(null) }
+    var aprovando by remember { mutableStateOf<String?>(null) }
 
-    fun carregarUsuarios() {
-        coroutineScope.launch {
+    fun carregar() {
+        scope.launch {
             carregando = true
-            errorMessage = null
-            val result = authRepository.getUsers()
-            if (result.isSuccess) {
-                usuarios = result.getOrDefault(emptyList())
-            } else {
-                errorMessage = result.exceptionOrNull()?.message ?: "Erro ao carregar usuários."
-            }
-            if (authorizationManager.canChangeUserRole()) {
-                authRepository.getPerfis().onSuccess { perfis = it }
-            }
+            erro = null
+            authRepository.getUsers()
+                .onSuccess { usuarios = it }
+                .onFailure { erro = it.message ?: "Erro ao carregar usuários." }
+            if (autorizacao.canChangeUserRole()) authRepository.getPerfis().onSuccess { perfis = it }
             carregando = false
         }
     }
 
     LaunchedEffect(permissoes) {
-        if (authorizationManager.canManageUsers()) {
-            carregarUsuarios()
-        } else {
+        if (autorizacao.canManageUsers()) carregar()
+        else {
             carregando = false
-            errorMessage = "Você não possui permissão para gerenciar ou visualizar usuários."
+            erro = "Você não possui permissão para gerenciar ou visualizar usuários."
         }
     }
 
-    Scaffold(
-        containerColor = BackgroundTela,
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Petroleo)
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "←",
-                    color = Branco,
-                    fontSize = 22.sp,
-                    modifier = Modifier.clickable { onVoltarClick() }
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Text("Gestão de Usuários", color = Branco, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    val aguardando = usuarios.count { it.status == "AguardandoAprovacao" }
+    val ativos = usuarios.count { it.status == "Ativo" }
+    val outros = usuarios.size - aguardando - ativos
+    val lista = usuarios
+        .filter {
+            when (filtro) {
+                "aguardando" -> it.status == "AguardandoAprovacao"
+                "ativos" -> it.status == "Ativo"
+                "outros" -> it.status != "Ativo" && it.status != "AguardandoAprovacao"
+                else -> true
             }
         }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
+        .sortedWith(compareBy<UserResponseDto> { if (it.status == "AguardandoAprovacao") 0 else 1 }.thenBy { it.nome.lowercase() })
+
+    Column(Modifier.fillMaxSize()) {
+        FfTopo(
+            "Usuários e acessos",
+            subtitulo = if (usuarios.isEmpty()) null else "${usuarios.size} usuários" + if (aguardando > 0) " · $aguardando aguardando" else "",
+            onVoltar = onVoltarClick,
         ) {
-            when {
-                carregando -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = AmbarDourado
+            FfBotaoIcone(FfIcons.Atualizar, "Atualizar", { carregar() })
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = MargemTela, end = MargemTela, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item(key = "filtros") {
+                FfFiltros(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    FfChip("Todos", filtro.isEmpty(), { filtro = "" }, contagem = usuarios.size)
+                    FfChip("Aguardando", filtro == "aguardando", { filtro = if (filtro == "aguardando") "" else "aguardando" }, contagem = aguardando, icone = FfIcons.Ampulheta)
+                    FfChip("Ativos", filtro == "ativos", { filtro = if (filtro == "ativos") "" else "ativos" }, contagem = ativos, icone = FfIcons.CheckCirculo)
+                    if (outros > 0) FfChip("Bloqueados", filtro == "outros", { filtro = if (filtro == "outros") "" else "outros" }, contagem = outros, icone = FfIcons.Cadeado)
+                }
+            }
+            erro?.let { e ->
+                item(key = "erro") {
+                    FfAviso(e, Modifier.widthIn(max = 720.dp), tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo, acao = "Tentar de novo", onAcao = { carregar() })
+                }
+            }
+            if (carregando && usuarios.isEmpty()) {
+                items(4, key = { "esq$it" }) { FfEsqueleto(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(110.dp), RoundedCornerShape(20.dp)) }
+            } else if (lista.isEmpty() && erro == null) {
+                item(key = "vazio") {
+                    FfVazio(
+                        if (filtro == "aguardando") "Ninguém aguardando" else "Nenhum usuário encontrado",
+                        if (filtro == "aguardando") "Os pedidos de acesso novos aparecem aqui." else "Troque o filtro.",
+                        icone = FfIcons.Usuarios,
                     )
                 }
-                errorMessage != null -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = errorMessage!!,
-                            color = MaterialTheme.colorScheme.error,
-                            fontSize = 14.sp,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = { carregarUsuarios() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Petroleo)
-                        ) {
-                            Text("Tentar Novamente", color = Branco)
+            }
+            items(lista, key = { it.id }) { u ->
+                CartaoUsuario(
+                    usuario = u,
+                    podeAprovar = autorizacao.canApproveUsers(),
+                    podeTrocarPerfil = autorizacao.canChangeUserRole(),
+                    aprovando = aprovando == u.id,
+                    modifier = Modifier.widthIn(max = 720.dp).ffEntrada(lista.indexOf(u).coerceAtMost(6)),
+                    onAprovar = {
+                        if (autorizacao.canApproveUsers()) {
+                            aprovando = u.id
+                            scope.launch {
+                                authRepository.approveUser(u.id)
+                                    .onSuccess { carregar() }
+                                    .onFailure { erro = it.message }
+                                aprovando = null
+                            }
                         }
-                    }
-                }
-                usuarios.isEmpty() -> {
-                    Text(
-                        text = "Nenhum usuário encontrado.",
-                        modifier = Modifier.align(Alignment.Center),
-                        color = TextoSecundario,
-                        fontSize = 14.sp
-                    )
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(usuarios) { usuario ->
-                            CardUsuario(
-                                usuario = usuario,
-                                canApprove = authorizationManager.canApproveUsers(),
-                                canChangeRole = authorizationManager.canChangeUserRole(),
-                                onAprovarClick = {
-                                    if (authorizationManager.canApproveUsers()) {
-                                        coroutineScope.launch {
-                                            val res = authRepository.approveUser(usuario.id)
-                                            if (res.isSuccess) {
-                                                carregarUsuarios()
-                                            } else {
-                                                errorMessage = res.exceptionOrNull()?.message
-                                            }
-                                        }
-                                    }
-                                },
-                                onRoleClick = {
-                                    if (authorizationManager.canChangeUserRole()) {
-                                        selectedUserForRoleChange = usuario
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
+                    },
+                    onTrocarPerfil = { if (autorizacao.canChangeUserRole()) trocandoPerfil = u },
+                )
             }
         }
     }
 
-    // Dialog de seleção de perfil (só quem pode editar usuários)
-    if (selectedUserForRoleChange != null && authorizationManager.canChangeUserRole()) {
+    trocandoPerfil?.let { alvo ->
         AlertDialog(
-            onDismissRequest = { selectedUserForRoleChange = null },
-            title = { Text("Alterar perfil") },
+            onDismissRequest = { trocandoPerfil = null },
+            containerColor = cores.superficie,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Perfil de ${alvo.nome.substringBefore(' ')}", style = MaterialTheme.typography.titleLarge, color = cores.tinta) },
             text = {
                 Column {
-                    Text("Selecione o novo perfil para ${selectedUserForRoleChange!!.nome}:")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    perfis.forEach { perfil ->
-                        TextButton(
-                            onClick = {
-                                val targetUser = selectedUserForRoleChange!!
-                                selectedUserForRoleChange = null
-                                pendingRoleChange = Pair(targetUser, perfil)
-                            }
+                    Text("O perfil decide o que a pessoa vê e pode alterar no app.", style = MaterialTheme.typography.bodyMedium, color = cores.tinta2)
+                    Spacer(Modifier.height(8.dp))
+                    if (perfis.isEmpty()) {
+                        Text("Não foi possível carregar os perfis.", style = MaterialTheme.typography.bodySmall, color = cores.saidaTinta)
+                    }
+                    perfis.forEachIndexed { i, p ->
+                        if (i > 0) FfDivisor()
+                        val atual = p.nome == alvo.perfil.nome
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !atual, role = Role.RadioButton) {
+                                    trocandoPerfil = null
+                                    confirmarTroca = alvo to p
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(perfil.nome, fontWeight = FontWeight.Bold, color = Petroleo)
+                            Text(nomeDoPerfil(p.nome), style = MaterialTheme.typography.bodyLarge, color = if (atual) cores.primariaTinta else cores.tinta, modifier = Modifier.weight(1f))
+                            if (atual) Icon(FfIcons.Check, "Perfil atual", tint = cores.primariaTinta, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { selectedUserForRoleChange = null }) {
-                    Text("Cancelar")
-                }
-            }
+            dismissButton = { FfBotao("Cancelar", { trocandoPerfil = null }, estilo = EstiloBotao.TEXTO) },
         )
     }
 
-    // Segundo dialog: confirmação da troca de perfil
-    if (pendingRoleChange != null && authorizationManager.canChangeUserRole()) {
-        val (targetUser, novoPerfil) = pendingRoleChange!!
-        AlertDialog(
-            onDismissRequest = { pendingRoleChange = null },
-            title = { Text("Alterar perfil?") },
-            text = {
-                Text("Você está alterando o perfil de ${targetUser.nome} para ${novoPerfil.nome}. Essa alteração modificará as permissões desse usuário.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        pendingRoleChange = null
-                        coroutineScope.launch {
-                            val res = authRepository.updateUserPerfil(targetUser.id, novoPerfil.id)
-                            if (res.isSuccess) {
-                                carregarUsuarios()
-                            } else {
-                                errorMessage = res.exceptionOrNull()?.message
-                            }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Petroleo)
-                ) {
-                    Text("Confirmar", color = Branco)
+    confirmarTroca?.let { (alvo, novo) ->
+        FfConfirmar(
+            titulo = "Alterar perfil?",
+            mensagem = "${alvo.nome} passa de ${nomeDoPerfil(alvo.perfil.nome)} para ${nomeDoPerfil(novo.nome)}. Essa alteração muda as permissões desse usuário.",
+            confirmar = "Alterar",
+            perigo = false,
+            icone = FfIcons.Seguro,
+            onConfirmar = {
+                confirmarTroca = null
+                scope.launch {
+                    authRepository.updateUserPerfil(alvo.id, novo.id)
+                        .onSuccess { carregar() }
+                        .onFailure { erro = it.message }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingRoleChange = null }) {
-                    Text("Cancelar")
-                }
-            }
+            onCancelar = { confirmarTroca = null },
         )
     }
 }
 
 @Composable
-private fun CardUsuario(
+private fun CartaoUsuario(
     usuario: UserResponseDto,
-    canApprove: Boolean,
-    canChangeRole: Boolean,
-    onAprovarClick: () -> Unit,
-    onRoleClick: () -> Unit
+    podeAprovar: Boolean,
+    podeTrocarPerfil: Boolean,
+    aprovando: Boolean,
+    modifier: Modifier,
+    onAprovar: () -> Unit,
+    onTrocarPerfil: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SuperficieCard)
-            .padding(16.dp)
-    ) {
+    val cores = FfTheme.cores
+    val aguardando = usuario.status == "AguardandoAprovacao"
+    FfCartao(modifier.fillMaxWidth(), cor = if (aguardando) cores.destaqueSuave else null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(AmbarDourado),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    usuario.nome.take(1).uppercase(),
-                    color = Petroleo,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
-                )
+            FfAvatar(usuario.nome)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(usuario.nome, style = MaterialTheme.typography.titleSmall, color = cores.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(usuario.email, style = MaterialTheme.typography.bodySmall, color = cores.tinta3, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(usuario.nome, color = TextoPrincipal, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(usuario.email, color = TextoSecundario, fontSize = 12.sp)
-            }
-
-            BadgeStatus(usuario.status)
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(CinzaSuave)
-                    .clickable(enabled = canChangeRole) {
-                        if (canChangeRole) {
-                            onRoleClick()
-                        }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "${usuario.perfil.nome} ${if (canChangeRole) "✎" else ""}",
-                    color = CinzaBadge,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            if (usuario.status == "AguardandoAprovacao" && canApprove) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(VerdeEsmeralda)
-                        .clickable { onAprovarClick() }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text("Aprovar", color = Branco, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
+            when (usuario.status) {
+                "Ativo" -> FfSelo("Ativo", Tom.ENTRADA)
+                "AguardandoAprovacao" -> FfSelo("Aguardando", Tom.ALERTA, icone = FfIcons.Ampulheta)
+                "Bloqueado" -> FfSelo("Bloqueado", Tom.SAIDA, icone = FfIcons.Cadeado)
+                else -> FfSelo(usuario.status, Tom.NEUTRO)
             }
         }
-    }
-}
-
-@Composable
-private fun BadgeStatus(status: String) {
-    val isAtivo = status == "Ativo"
-    val cor = if (isAtivo) VerdeSuave else FundoInsight
-    val corTexto = if (isAtivo) VerdeEsmeralda else AmbarAlerta
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(cor)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-    ) {
-        Text(status, color = corTexto, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FfBotao(
+                nomeDoPerfil(usuario.perfil.nome),
+                onTrocarPerfil,
+                Modifier.weight(1f),
+                estilo = EstiloBotao.CONTORNO,
+                icone = if (podeTrocarPerfil) FfIcons.Editar else FfIcons.Seguro,
+                enabled = podeTrocarPerfil,
+            )
+            if (aguardando && podeAprovar) {
+                FfBotao("Aprovar", onAprovar, Modifier.weight(1f), icone = FfIcons.UsuarioAprovar, carregando = aprovando)
+            }
+        }
     }
 }

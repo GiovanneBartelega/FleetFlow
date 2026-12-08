@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.FleetFlow" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.FleetFlow" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- Mesmo fundo das telas, para não piscar branco no tema escuro. -->
+        <item name="android:windowBackground">@color/ff_fundo</item>
+    </style>
+
+    <!-- Abertura nativa (core-splashscreen): o F da logo no fundo marinho até o app saber
+         para qual tela ir. Substitui a antiga tela de boas-vindas. -->
+    <style name="Theme.FleetFlow.Abertura" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ff_marinho</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.FleetFlow</item>
+    </style>
 </resources>

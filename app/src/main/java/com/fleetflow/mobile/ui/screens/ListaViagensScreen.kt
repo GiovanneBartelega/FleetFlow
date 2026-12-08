@@ -2,647 +2,305 @@ package com.fleetflow.mobile.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.fleetflow.mobile.data.local.SituacaoSync
-import com.fleetflow.mobile.data.local.StatusViagem
 import com.fleetflow.mobile.data.local.ViagemEntity
 import com.fleetflow.mobile.data.model.UserResponseDto
 import com.fleetflow.mobile.data.repository.FrotaRepository
-import com.fleetflow.mobile.data.repository.RegrasViagem
 import com.fleetflow.mobile.data.repository.ViagemRepository
 import com.fleetflow.mobile.data.sync.Conectividade
-import com.fleetflow.mobile.ui.components.EmptyState
-import com.fleetflow.mobile.ui.theme.AmbarAlerta
+import com.fleetflow.mobile.ui.components.FfAviso
+import com.fleetflow.mobile.ui.components.FfConfirmar
+import com.fleetflow.mobile.ui.components.FfEsqueleto
+import com.fleetflow.mobile.ui.components.FfEspacoFab
+import com.fleetflow.mobile.ui.components.FfFab
+import com.fleetflow.mobile.ui.components.FfSegmentado
+import com.fleetflow.mobile.ui.components.FfTopo
+import com.fleetflow.mobile.ui.components.FfVazio
+import com.fleetflow.mobile.ui.components.Largura
+import com.fleetflow.mobile.ui.components.MargemTela
+import com.fleetflow.mobile.ui.components.Tom
+import com.fleetflow.mobile.ui.components.ffEntrada
+import com.fleetflow.mobile.ui.components.larguraJanela
+import com.fleetflow.mobile.ui.icons.FfIcons
+import com.fleetflow.mobile.ui.theme.FfTheme
 import kotlinx.coroutines.launch
 
-private enum class TelaViagem { LISTA, ABRIR, CHECKLIST, FECHAR, PENDENCIAS, DETALHE }
-
-// Aba Viagens: lista do Room (online e offline são iguais para a tela), abrir, checklist,
-// fechar, desde 11/11 a tela de pendências de sincronização e, desde 18/11, o detalhe da
-// viagem com os lançamentos (DetalheViagemScreen, do Douglas). A ViagensScreen do Douglas
-// (lista da API) continua sem entrada na navegação.
+// Viagens (e Histórico do motorista): abas Em andamento e Concluídas, cartões com a linha
+// da rota, selo de sincronização e as ações do dia a dia. Tudo vem do Room primeiro e a API
+// atualiza por trás, então a lista abre sem internet.
 @Composable
 fun ListaViagensScreen(
     usuario: UserResponseDto,
     podeOperar: Boolean,
     podeVerOrdens: Boolean,
     onMessage: (String) -> Unit,
+    titulo: String = "Viagens",
+    permiteAbrir: Boolean = true,
+    abrirNova: Boolean = false,
+    onNovaAberta: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    var tela by remember { mutableStateOf(TelaViagem.LISTA) }
-    var viagemSelecionada by remember { mutableStateOf<String?>(null) }
-    // Para onde o checklist volta: a lista, ou o fechamento que pediu o checklist.
-    var depoisDoChecklist by remember { mutableStateOf(TelaViagem.LISTA) }
-    var aba by remember { mutableStateOf(0) }
+    val viagensDoRoom by remember { ViagemRepository.observarViagens() }.collectAsState(initial = null)
+    val rotas by remember { ViagemRepository.observarRotas() }.collectAsState(initial = emptyList())
+    val pendentes by remember { ViagemRepository.observarPendentes() }.collectAsState(initial = 0)
+    val avisos by remember { ViagemRepository.observarTotalAvisos() }.collectAsState(initial = 0)
+    var verPendencias by rememberSaveable { mutableStateOf(false) }
     var descartando by remember { mutableStateOf<ViagemEntity?>(null) }
     var apagando by remember { mutableStateOf<ViagemEntity?>(null) }
     var exclusaoEmAndamento by remember { mutableStateOf(false) }
     var erroExclusao by remember { mutableStateOf<String?>(null) }
-    // null até o Room responder: sem isso, ao entrar na aba aparecia "Nenhuma viagem" por
-    // um instante antes da lista.
-    val viagensDoRoom by remember { ViagemRepository.observarViagens() }.collectAsState(initial = null)
-    val viagens = viagensDoRoom.orEmpty()
-    val pendentes by remember { ViagemRepository.observarPendentes() }.collectAsState(initial = 0)
-    val avisos by remember { ViagemRepository.observarTotalAvisos() }.collectAsState(initial = 0)
 
-    // A abertura precisa da frota com status e hodômetro atuais. Sem internet, ficam as
-    // cópias do Room; erro da frota não impede a lista de viagens.
     suspend fun atualizarTudo() {
         runCatching { FrotaRepository.carregar(incluirOrdens = podeVerOrdens) }
         ViagemRepository.carregar()
     }
-
     LaunchedEffect(Unit) { atualizarTudo() }
 
-    BackHandler(enabled = tela != TelaViagem.LISTA) { tela = TelaViagem.LISTA }
+    BackHandler(enabled = verPendencias) { verPendencias = false }
+    if (verPendencias) {
+        PendenciasSyncScreen(podeOperar = podeOperar, onVoltar = { verPendencias = false })
+        return
+    }
 
-    val selecionada = viagemSelecionada
-    // O detalhe lê a viagem do Room a cada mudança: quando a abertura sobe para a API e a
-    // viagem ganha o id do servidor, os lançamentos aparecem sem precisar sair da tela.
-    val detalhe = selecionada?.let { id -> viagens.firstOrNull { it.id == id } }
-    when {
-        tela == TelaViagem.ABRIR -> AbrirViagemScreen(
-            usuario = usuario,
-            onVoltar = { tela = TelaViagem.LISTA },
-            onAberta = { viagem ->
-                viagemSelecionada = viagem.id
-                depoisDoChecklist = TelaViagem.LISTA
-                tela = TelaViagem.CHECKLIST
-                onMessage("Viagem aberta. Agora responda o checklist de saída.")
-            },
-        )
-        tela == TelaViagem.CHECKLIST && selecionada != null -> ChecklistViagemScreen(
-            viagemId = selecionada,
-            onVoltar = { tela = TelaViagem.LISTA },
-            onSalvo = { liberado ->
-                tela = depoisDoChecklist
-                onMessage(
-                    if (liberado) "Checklist salvo."
-                    else "Checklist salvo. Com item obrigatório não conforme, a viagem não pode ser fechada."
-                )
-            },
-        )
-        tela == TelaViagem.PENDENCIAS -> PendenciasSyncScreen(
-            podeOperar = podeOperar,
-            onVoltar = { tela = TelaViagem.LISTA },
-        )
-        tela == TelaViagem.DETALHE && detalhe != null -> DetalheViagemScreen(
-            viagem = detalhe,
-            onVoltar = { tela = TelaViagem.LISTA },
-        )
-        tela == TelaViagem.FECHAR && selecionada != null -> FecharViagemScreen(
-            viagemId = selecionada,
-            onVoltar = { tela = TelaViagem.LISTA },
-            onResponderChecklist = {
-                depoisDoChecklist = TelaViagem.FECHAR
-                tela = TelaViagem.CHECKLIST
-            },
-            onFechada = { km ->
-                tela = TelaViagem.LISTA
-                aba = 1
-                onMessage("Viagem fechada: ${kmViagem(km)} km rodados.")
-            },
-        )
-        else -> ListaViagens(
+    val viagens = viagensDoRoom.orEmpty()
+    FluxoViagem(
+        usuario = usuario,
+        viagens = viagens,
+        onMessage = onMessage,
+        pedirAbrir = abrirNova && permiteAbrir && podeOperar,
+        onPedidoAtendido = onNovaAberta,
+    ) { acoes ->
+        ConteudoLista(
+            titulo = titulo,
             viagens = viagens,
             lendoAparelho = viagensDoRoom == null,
+            rotas = rotas.associateBy { it.id },
             pendentes = pendentes,
             avisos = avisos,
-            aba = aba,
             podeOperar = podeOperar,
             podeApagar = usuario.perfil.nome in listOf("Administrador", "GestorFrota"),
-            onAba = { aba = it },
+            podeAbrir = permiteAbrir && podeOperar,
+            acoes = acoes,
             onAtualizar = { scope.launch { atualizarTudo() } },
-            onAbrir = { tela = TelaViagem.ABRIR },
-            onDetalhes = { viagem ->
-                viagemSelecionada = viagem.id
-                tela = TelaViagem.DETALHE
-            },
-            onChecklist = { viagem ->
-                viagemSelecionada = viagem.id
-                depoisDoChecklist = TelaViagem.LISTA
-                tela = TelaViagem.CHECKLIST
-            },
-            onFechar = { viagem ->
-                viagemSelecionada = viagem.id
-                tela = TelaViagem.FECHAR
-            },
+            onPendencias = { verPendencias = true },
             onTentarDeNovo = { viagem ->
                 scope.launch { ViagemRepository.tentarDeNovo(viagem.id) }
                 onMessage("A viagem voltou para a fila de envio.")
             },
-            onDescartar = { viagem -> descartando = viagem },
-            onApagar = { viagem -> erroExclusao = null; apagando = viagem },
-            onPendencias = { tela = TelaViagem.PENDENCIAS },
+            onDescartar = { descartando = it },
+            onApagar = { erroExclusao = null; apagando = it },
         )
     }
 
     descartando?.let { viagem ->
-        AlertDialog(
-            onDismissRequest = { descartando = null },
-            title = { Text("Descartar alterações?") },
-            text = {
-                Text(
-                    if (viagem.idServidor == null) {
-                        "Esta viagem não chegou ao servidor e será apagada deste aparelho."
-                    } else {
-                        "As alterações que não subiram serão apagadas e a viagem volta a mostrar o que está no servidor."
-                    }
-                )
+        FfConfirmar(
+            titulo = "Descartar alterações?",
+            mensagem = if (viagem.idServidor == null) {
+                "Esta viagem não chegou ao servidor e será apagada deste aparelho."
+            } else {
+                "As alterações que não subiram serão apagadas e a viagem volta a mostrar o que está no servidor."
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    descartando = null
-                    scope.launch {
-                        ViagemRepository.descartarAlteracoes(viagem.id)
-                        atualizarTudo()
-                    }
-                }) { Text("Descartar", color = MaterialTheme.colorScheme.error) }
+            confirmar = "Descartar",
+            onConfirmar = {
+                descartando = null
+                scope.launch {
+                    ViagemRepository.descartarAlteracoes(viagem.id)
+                    atualizarTudo()
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { descartando = null }) { Text("Cancelar") }
-            },
+            onCancelar = { descartando = null },
         )
     }
 
     apagando?.let { viagem ->
-        AlertDialog(
-            onDismissRequest = { if (!exclusaoEmAndamento) apagando = null },
-            title = { Text("Apagar viagem?") },
-            text = { Column {
-                Text("A viagem encerrada ${viagem.rotaOrigem} → ${viagem.rotaDestino} deixará de aparecer nos relatórios. Viagens com despesas, receitas ou abastecimentos ativos não podem ser apagadas. Esta ação não altera o hodômetro do veículo.")
-                erroExclusao?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
-            } },
-            confirmButton = {
-                TextButton(enabled = !exclusaoEmAndamento, onClick = {
-                    exclusaoEmAndamento = true
-                    erroExclusao = null
-                    scope.launch {
-                        try {
-                            ViagemRepository.apagarViagem(viagem.id)
-                            apagando = null
-                            onMessage("Viagem apagada com sucesso.")
-                            atualizarTudo()
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            erroExclusao = e.message ?: "Não foi possível apagar a viagem."
-                        } finally {
-                            exclusaoEmAndamento = false
-                        }
+        FfConfirmar(
+            titulo = "Apagar viagem?",
+            mensagem = "A viagem encerrada ${viagem.rotaOrigem} → ${viagem.rotaDestino} deixará de aparecer nos relatórios. " +
+                "Viagens com despesas, receitas ou abastecimentos ativos não podem ser apagadas. Esta ação não altera o hodômetro do veículo.",
+            confirmar = "Apagar",
+            carregando = exclusaoEmAndamento,
+            erro = erroExclusao,
+            onConfirmar = {
+                exclusaoEmAndamento = true
+                erroExclusao = null
+                scope.launch {
+                    try {
+                        ViagemRepository.apagarViagem(viagem.id)
+                        apagando = null
+                        onMessage("Viagem apagada.")
+                        atualizarTudo()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        erroExclusao = e.message ?: "Não foi possível apagar a viagem."
+                    } finally {
+                        exclusaoEmAndamento = false
                     }
-                }) { Text(if (exclusaoEmAndamento) "Apagando..." else "Apagar", color = MaterialTheme.colorScheme.error) }
+                }
             },
-            dismissButton = {
-                TextButton(enabled = !exclusaoEmAndamento, onClick = { apagando = null }) { Text("Cancelar") }
-            },
+            onCancelar = { if (!exclusaoEmAndamento) apagando = null },
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ListaViagens(
+private fun ConteudoLista(
+    titulo: String,
     viagens: List<ViagemEntity>,
     lendoAparelho: Boolean,
+    rotas: Map<String, com.fleetflow.mobile.data.local.RotaEntity>,
     pendentes: Int,
     avisos: Int,
-    aba: Int,
     podeOperar: Boolean,
     podeApagar: Boolean,
-    onAba: (Int) -> Unit,
+    podeAbrir: Boolean,
+    acoes: AcoesViagem,
     onAtualizar: () -> Unit,
-    onAbrir: () -> Unit,
-    onDetalhes: (ViagemEntity) -> Unit,
-    onChecklist: (ViagemEntity) -> Unit,
-    onFechar: (ViagemEntity) -> Unit,
+    onPendencias: () -> Unit,
     onTentarDeNovo: (ViagemEntity) -> Unit,
     onDescartar: (ViagemEntity) -> Unit,
     onApagar: (ViagemEntity) -> Unit,
-    onPendencias: () -> Unit,
 ) {
-    val comProblema = viagens.count { precisaAtencao(it) }
-    val abertas = viagens.filter { it.status == StatusViagem.ABERTA }
-    val encerradas = viagens.filter { it.status != StatusViagem.ABERTA }
-    val lista = if (aba == 0) abertas else encerradas
+    val cores = FfTheme.cores
+    val emAndamento = remember(viagens) { viagens.filter { it.aberta() }.sortedByDescending { it.dataAbertura } }
+    val concluidas = remember(viagens) { viagens.filter { !it.aberta() }.sortedByDescending { it.dataFechamento ?: it.dataAbertura } }
+    var aba by rememberSaveable { mutableIntStateOf(0) }
+    val lista = if (aba == 0) emAndamento else concluidas
+    val comProblema = viagens.count { it.precisaAtencao() }
+    val colunas = if (larguraJanela() == Largura.COMPACTA) 1 else 2
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Viagens") },
-                actions = {
-                    IndicadorSincronizacao(pendentes = pendentes, comProblema = comProblema > 0, onClick = onPendencias)
-                    IconButton(onClick = onAtualizar) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Atualizar e enviar pendências")
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            if (podeOperar) {
-                // Laranja da marca no botão da ação principal, como no plano.
-                ExtendedFloatingActionButton(
-                    text = { Text("Abrir viagem") },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    onClick = onAbrir,
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary,
-                )
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            FfTopo(titulo, subtitulo = "${emAndamento.size} em andamento · ${concluidas.size} concluídas") {
+                IconeSincronizacao(pendentes, onPendencias)
+                com.fleetflow.mobile.ui.components.FfBotaoIcone(FfIcons.Atualizar, "Atualizar", onAtualizar)
             }
-        },
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            TabRow(selectedTabIndex = aba) {
-                Tab(selected = aba == 0, onClick = { onAba(0) }, text = { Text("Em andamento (${abertas.size})") })
-                Tab(selected = aba == 1, onClick = { onAba(1) }, text = { Text("Encerradas (${encerradas.size})") })
+            if (ViagemRepository.carregando) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = cores.destaque, trackColor = cores.linha)
             }
-            if (ViagemRepository.carregando) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(colunas),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(start = MargemTela, end = MargemTela, top = 4.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    FfSegmentado(
+                        listOf("Em andamento (${emAndamento.size})", "Concluídas (${concluidas.size})"),
+                        aba,
+                        { aba = it },
+                        Modifier.widthIn(max = 520.dp),
+                    )
+                }
                 val semRede = !Conectividade.online
-                if (semRede || ViagemRepository.semConexao || pendentes > 0 || avisos > 0) {
-                    item {
-                        AvisoFila(
-                            semRede = semRede,
-                            servidorFora = ViagemRepository.semConexao,
-                            pendentes = pendentes,
-                            comProblema = comProblema,
-                            avisos = avisos,
-                            onVer = onPendencias,
+                if (semRede || ViagemRepository.semConexao || pendentes > 0 || avisos > 0 || comProblema > 0) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        val conexao = when {
+                            semRede -> "Sem conexão. Mostrando as viagens salvas no aparelho."
+                            ViagemRepository.semConexao -> "Não foi possível falar com o servidor. Mostrando as viagens salvas no aparelho."
+                            else -> ""
+                        }
+                        val fila = when (pendentes) {
+                            0 -> ""
+                            1 -> " 1 alteração espera para subir."
+                            else -> " $pendentes alterações esperam para subir."
+                        }
+                        val problema = when (comProblema) {
+                            0 -> ""
+                            1 -> " 1 viagem precisa de atenção."
+                            else -> " $comProblema viagens precisam de atenção."
+                        }
+                        val aviso = when (avisos) {
+                            0 -> ""
+                            1 -> " 1 aviso de sincronização."
+                            else -> " $avisos avisos de sincronização."
+                        }
+                        FfAviso(
+                            (conexao + fila + problema + aviso).trim(),
+                            tom = if (comProblema > 0) Tom.SAIDA else Tom.ALERTA,
+                            icone = when {
+                                comProblema > 0 -> FfIcons.AlertaCirculo
+                                semRede || ViagemRepository.semConexao -> FfIcons.SemNuvem
+                                else -> FfIcons.Enviando
+                            },
+                            acao = if (pendentes > 0 || avisos > 0) "Ver pendências" else null,
+                            onAcao = if (pendentes > 0 || avisos > 0) onPendencias else null,
                         )
                     }
                 }
                 ViagemRepository.erroCarga?.let { mensagem ->
-                    item { AvisoErroCarga(mensagem = mensagem, onTentarDeNovo = onAtualizar) }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfAviso(mensagem, tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo, acao = "Tentar de novo", onAcao = onAtualizar)
+                    }
                 }
-                if (lista.isEmpty() && !ViagemRepository.carregando && !lendoAparelho) {
-                    item {
-                        if (aba == 0) {
-                            EmptyState(
-                                icon = Icons.Rounded.Route,
-                                title = "Nenhuma viagem em andamento",
-                                message = if (podeOperar) "Toque em Abrir viagem para começar." else "As viagens abertas aparecem aqui.",
-                            )
-                        } else {
-                            EmptyState(
-                                icon = Icons.Rounded.CheckCircle,
-                                title = "Nenhuma viagem encerrada",
-                                message = "As viagens fechadas aparecem aqui, com os km rodados.",
-                            )
-                        }
+                if (lendoAparelho) {
+                    items(3) { FfEsqueleto(Modifier.fillMaxWidth().height(170.dp), RoundedCornerShape(20.dp)) }
+                } else if (lista.isEmpty() && !ViagemRepository.carregando) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfVazio(
+                            titulo = if (aba == 0) "Nenhuma viagem em andamento" else "Nenhuma viagem concluída",
+                            mensagem = if (aba == 0 && podeAbrir) "Toque em Nova viagem para registrar a saída de um veículo."
+                            else if (aba == 0) "As viagens abertas pelos motoristas aparecem aqui."
+                            else "As viagens fechadas aparecem aqui, com os km rodados.",
+                            icone = if (aba == 0) FfIcons.Navegacao else FfIcons.Historico,
+                            acao = if (aba == 0 && podeAbrir) "Nova viagem" else null,
+                            onAcao = if (aba == 0 && podeAbrir) acoes.abrir else null,
+                        )
                     }
                 }
                 items(lista, key = { it.id }) { viagem ->
-                    CartaoViagemOffline(
+                    CartaoViagem(
                         viagem = viagem,
+                        rota = rotas[viagem.rotaId],
+                        modifier = Modifier.ffEntrada(lista.indexOf(viagem).coerceAtMost(6)),
                         podeOperar = podeOperar,
                         podeApagar = podeApagar,
-                        onDetalhes = { onDetalhes(viagem) },
-                        onChecklist = { onChecklist(viagem) },
-                        onFechar = { onFechar(viagem) },
+                        onDetalhes = { acoes.detalhe(viagem) },
+                        onChecklist = { acoes.checklist(viagem) },
+                        onFechar = { acoes.fechar(viagem) },
                         onTentarDeNovo = { onTentarDeNovo(viagem) },
                         onDescartar = { onDescartar(viagem) },
                         onApagar = { onApagar(viagem) },
                     )
                 }
+                item(span = { GridItemSpan(maxLineSpan) }) { FfEspacoFab() }
             }
         }
-    }
-}
-
-@Composable
-private fun CartaoViagemOffline(
-    viagem: ViagemEntity,
-    podeOperar: Boolean,
-    podeApagar: Boolean,
-    onChecklist: () -> Unit,
-    onFechar: () -> Unit,
-    onTentarDeNovo: () -> Unit,
-    onDescartar: () -> Unit,
-    onApagar: () -> Unit,
-    onDetalhes: () -> Unit,
-) {
-    val aberta = viagem.status == StatusViagem.ABERTA
-    val comErro = precisaAtencao(viagem)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${viagem.rotaOrigem} → ${viagem.rotaDestino}",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                SeloStatus(aberta)
-            }
-            Text(
-                "${placaViagem(viagem.veiculoPlaca)} · ${viagem.veiculoMarca} ${viagem.veiculoModelo}",
-                style = MaterialTheme.typography.bodyMedium,
+        if (podeAbrir) {
+            FfFab(
+                "Nova viagem",
+                FfIcons.Mais,
+                acoes.abrir,
+                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(MargemTela),
             )
-            Text(
-                "Motorista: ${viagem.motoristaNome}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val linhaDatas = if (aberta) {
-                "Aberta em ${dataHoraViagem(viagem.dataAbertura)} · hodômetro ${kmViagem(viagem.hodometroInicial)} km"
-            } else {
-                val km = viagem.hodometroFinal?.let { RegrasViagem.kmRodados(viagem.hodometroInicial, it) }
-                "Fechada em ${dataHoraViagem(viagem.dataFechamento)}" + (km?.let { " · ${kmViagem(it)} km rodados" } ?: "")
-            }
-            Text(linhaDatas, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            SeloSincronizacao(viagem)
-            TextButton(
-                onClick = onDetalhes,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-            ) {
-                Text("Ver detalhes")
-            }
-            if (!aberta && podeApagar) {
-                TextButton(onClick = onApagar, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Apagar viagem", color = MaterialTheme.colorScheme.error)
-                }
-            }
-            val checklistOk = viagem.checklistRespondido && viagem.checklistLiberado
-            if (aberta && !checklistOk) {
-                Text(
-                    if (!viagem.checklistRespondido) "Checklist de saída pendente"
-                    else "Item obrigatório não conforme no checklist",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            if (podeOperar && comErro) {
-                // Erro e conflito pedem decisão: tentar de novo ou desistir das alterações.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
-                    TextButton(onClick = onDescartar, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Descartar alterações", color = MaterialTheme.colorScheme.error)
-                    }
-                    TextButton(onClick = onTentarDeNovo, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Tentar de novo")
-                    }
-                }
-            }
-
-            if (aberta && podeOperar) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!checklistOk) {
-                        TextButton(onClick = onChecklist, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(if (!viagem.checklistRespondido) "Responder checklist" else "Responder de novo")
-                        }
-                    }
-                    Button(onClick = onFechar, modifier = Modifier.heightIn(min = 48.dp)) { Text("Fechar viagem") }
-                }
-            }
-        }
-    }
-}
-
-// Status da viagem em texto, nunca só pela cor.
-@Composable
-private fun SeloStatus(aberta: Boolean) {
-    Surface(
-        color = MaterialTheme.colorScheme.primary.copy(alpha = if (aberta) 0.12f else 0.06f),
-        shape = RoundedCornerShape(50),
-    ) {
-        Text(
-            if (aberta) "Em andamento" else "Encerrada",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-    }
-}
-
-// O selo da entrega de 04/11: cada registro que ainda não subiu mostra que está pendente.
-@Composable
-private fun SeloSincronizacao(viagem: ViagemEntity) {
-    when (viagem.situacaoSync) {
-        SituacaoSync.PENDENTE -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Rounded.CloudUpload,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "Pendente de sincronização",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        SituacaoSync.ERRO -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "Não sincronizado: ${viagem.erroSync ?: "a API recusou a operação"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        // Entrega de 11/11: conflito com o servidor, sinalizado até alguém revisar.
-        SituacaoSync.CONFLITO -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Rounded.Warning,
-                contentDescription = null,
-                tint = AmbarAlerta,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "Conflito: ${viagem.erroSync ?: "aguardando revisão"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        else -> Unit
-    }
-}
-
-private fun precisaAtencao(viagem: ViagemEntity): Boolean =
-    viagem.situacaoSync == SituacaoSync.ERRO || viagem.situacaoSync == SituacaoSync.CONFLITO
-
-// Ícone discreto na barra (especificação): sincronizado, sincronizando ou com pendências,
-// com a contagem. Toque abre a tela de pendências.
-@Composable
-private fun IndicadorSincronizacao(pendentes: Int, comProblema: Boolean, onClick: () -> Unit) {
-    val (icone, situacao) = when {
-        !Conectividade.online -> Icons.Rounded.CloudOff to "Sem conexão"
-        ViagemRepository.enviando -> Icons.Rounded.Sync to "Sincronizando"
-        pendentes > 0 -> Icons.Rounded.CloudUpload to "$pendentes pendências"
-        else -> Icons.Rounded.CloudDone to "Tudo sincronizado"
-    }
-    IconButton(onClick = onClick) {
-        BadgedBox(
-            badge = {
-                if (pendentes > 0) {
-                    Badge(
-                        containerColor = if (comProblema) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.secondary,
-                    ) { Text(if (pendentes > 99) "99+" else "$pendentes") }
-                }
-            },
-        ) {
-            Icon(icone, contentDescription = "$situacao. Ver pendências de sincronização")
-        }
-    }
-}
-
-// Faixa no topo da lista. Antes, sem rede e com fila, dizia "Enviando para o servidor":
-// agora a situação da rede vem do Conectividade, e não só da última carga.
-@Composable
-private fun AvisoFila(
-    semRede: Boolean,
-    servidorFora: Boolean,
-    pendentes: Int,
-    comProblema: Int,
-    avisos: Int,
-    onVer: () -> Unit,
-) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                when {
-                    comProblema > 0 -> Icons.Rounded.ErrorOutline
-                    semRede || servidorFora -> Icons.Rounded.CloudOff
-                    else -> Icons.Rounded.CloudUpload
-                },
-                contentDescription = null,
-                tint = if (comProblema > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(12.dp))
-            val conexao = when {
-                semRede -> "Sem conexão. Mostrando as viagens salvas no aparelho."
-                servidorFora -> "Não foi possível falar com o servidor. Mostrando as viagens salvas no aparelho."
-                pendentes > 0 && comProblema == 0 -> "Enviando para o servidor."
-                else -> ""
-            }
-            val fila = when (pendentes) {
-                0 -> ""
-                1 -> " 1 alteração espera para subir."
-                else -> " $pendentes alterações esperam para subir."
-            }
-            val problema = when (comProblema) {
-                0 -> ""
-                1 -> " 1 viagem precisa de atenção."
-                else -> " $comProblema viagens precisam de atenção."
-            }
-            val aviso = when (avisos) {
-                0 -> ""
-                1 -> " 1 aviso de sincronização."
-                else -> " $avisos avisos de sincronização."
-            }
-            Text(
-                (conexao + fila + problema + aviso).trim(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 12.dp),
-            )
-            if (pendentes > 0 || avisos > 0) {
-                TextButton(onClick = onVer, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ver") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AvisoErroCarga(mensagem: String, onTentarDeNovo: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                mensagem,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onTentarDeNovo) { Text("Tentar de novo") }
         }
     }
 }

@@ -140,11 +140,14 @@ object FinanceRepository {
     // MOVIMENTAÇÕES
     // ============================================================
 
+    // acumular = true junta a página nova no fim da lista (rolagem contínua da tela de
+    // Finanças 2.0); false troca a lista inteira, como antes.
     suspend fun load(
         page: Int = 1,
         busca: String = "",
         status: String = "",
-        tipo: String = ""
+        tipo: String = "",
+        acumular: Boolean = false
     ) {
         val q = mutableMapOf(
             "page" to page.toString(),
@@ -156,15 +159,34 @@ object FinanceRepository {
         if (tipo.isNotBlank()) q["tipo"] = tipo
 
         val result = checked(api.movimentacoes(q))
+        val novos = result.data.map { it.toModel() }
 
-        MovimentacaoRepo.itens.clear()
-        MovimentacaoRepo.itens.addAll(
-            result.data.map { it.toModel() }
-        )
+        if (acumular) {
+            val ids = MovimentacaoRepo.itens.map { it.id }.toHashSet()
+            MovimentacaoRepo.itens.addAll(novos.filter { it.id !in ids })
+        } else {
+            MovimentacaoRepo.itens.clear()
+            MovimentacaoRepo.itens.addAll(novos)
+        }
 
         totalPages = result.totalPages
         totais = result.totais
-        saldo = checked(api.saldo())
+        if (!acumular) saldo = checked(api.saldo())
+    }
+
+    // Contas pendentes que vencem nos próximos dias (e as atrasadas do último mês), da mais
+    // próxima para a mais distante. Usado no Início 2.0.
+    suspend fun proximosVencimentos(dias: Long = 15): List<MovDto> {
+        val hoje = LocalDate.now()
+        val query = mapOf(
+            "page" to "1",
+            "pageSize" to "50",
+            "status" to "Pendente",
+            "vencimentoDe" to hoje.minusDays(30).toString(),
+            "vencimentoAte" to hoje.plusDays(dias).toString()
+        )
+        return checked(api.movimentacoes(query)).data
+            .sortedBy { it.dataVencimento ?: "9999" }
     }
 
     suspend fun movimentacoesDaViagem(
@@ -265,6 +287,27 @@ object FinanceRepository {
                     DashboardBucket(
                         inicio = inicioMes,
                         fim = fimMes,
+                        rotulo = mes.month.getDisplayName(
+                            java.time.format.TextStyle.SHORT,
+                            Locale("pt", "BR")
+                        ).replaceFirstChar { it.uppercase() }
+                    )
+                }
+            }
+
+            "12M" -> {
+                val primeiroMes = YearMonth.from(
+                    hoje.minusMonths(11)
+                )
+
+                (0..11).map { indice ->
+                    val mes = primeiroMes.plusMonths(
+                        indice.toLong()
+                    )
+
+                    DashboardBucket(
+                        inicio = mes.atDay(1),
+                        fim = minOf(mes.atEndOfMonth(), hoje),
                         rotulo = mes.month.getDisplayName(
                             java.time.format.TextStyle.SHORT,
                             Locale("pt", "BR")
@@ -402,7 +445,7 @@ object FinanceRepository {
     ) {
         val ctx = context ?: return
 
-        if (periodo !in listOf("7D", "30D", "6M")) {
+        if (periodo !in listOf("7D", "30D", "6M", "12M")) {
             return
         }
 

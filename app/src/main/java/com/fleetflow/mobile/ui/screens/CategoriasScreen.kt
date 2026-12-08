@@ -1,173 +1,227 @@
 package com.fleetflow.mobile.ui.screens
 
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.fleetflow.mobile.data.model.CategoriaDto
 import com.fleetflow.mobile.data.repository.FinanceRepository
+import com.fleetflow.mobile.ui.components.EstiloBotao
+import com.fleetflow.mobile.ui.components.FfAviso
+import com.fleetflow.mobile.ui.components.FfBotao
+import com.fleetflow.mobile.ui.components.FfBotaoIcone
+import com.fleetflow.mobile.ui.components.FfCampo
+import com.fleetflow.mobile.ui.components.FfCartao
+import com.fleetflow.mobile.ui.components.FfConfirmar
+import com.fleetflow.mobile.ui.components.FfDivisor
+import com.fleetflow.mobile.ui.components.FfGrupo
+import com.fleetflow.mobile.ui.components.FfLinha
+import com.fleetflow.mobile.ui.components.FfRotuloGrupo
+import com.fleetflow.mobile.ui.components.FfSegmentado
+import com.fleetflow.mobile.ui.components.FfSelo
+import com.fleetflow.mobile.ui.components.FfTopo
+import com.fleetflow.mobile.ui.components.FfVazio
+import com.fleetflow.mobile.ui.components.MargemTela
+import com.fleetflow.mobile.ui.components.Tom
+import com.fleetflow.mobile.ui.components.ffEntrada
+import com.fleetflow.mobile.ui.icons.FfIcons
+import com.fleetflow.mobile.ui.theme.FfTheme
 import kotlinx.coroutines.launch
-import com.fleetflow.mobile.ui.theme.*
 
+// Categorias de entrada e saída. As do sistema não podem ser alteradas; o Gestor só lê.
 @Composable
-fun CategoriasScreen(onVoltarClick: () -> Unit, somenteLeitura:Boolean=false) {
+fun CategoriasScreen(onVoltarClick: () -> Unit, somenteLeitura: Boolean = false) {
+    BackHandler { onVoltarClick() }
+    val scope = rememberCoroutineScope()
     var nomeNovo by remember { mutableStateOf("") }
-    var tipoNovo by remember { mutableStateOf("SAIDA") }
+    var tipoNovo by remember { mutableIntStateOf(0) }     // 0 = Saída, 1 = Entrada
+    var aba by remember { mutableIntStateOf(0) }
+    var erro by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
 
-    val scope=rememberCoroutineScope()
-    var erro by remember {mutableStateOf<String?>(null)}
-    var busy by remember {mutableStateOf(false)}
-    suspend fun execute(action:suspend()->Unit) {busy=true;runCatching {action()}.onFailure {erro=it.message};busy=false}
-    LaunchedEffect(Unit) {execute {FinanceRepository.catalogs()}}
-    Scaffold(
-        containerColor = BackgroundTela,
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Petroleo)
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onVoltarClick) {
-                    Text("←", color = Branco, fontSize = 22.sp)
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("CATEGORIAS", color = Branco, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
-        ) {
+    suspend fun execute(action: suspend () -> Unit) {
+        busy = true
+        erro = null
+        runCatching { action() }.onFailure { erro = it.message }
+        busy = false
+    }
+    LaunchedEffect(Unit) { execute { FinanceRepository.catalogs() } }
 
-            erro?.let {Text(it,color=MaterialTheme.colorScheme.error)}
-            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-            if(!somenteLeitura)             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SuperficieCard)
-                    .padding(16.dp)
-            ) {
-                Text("Nova categoria", color = TextoSecundario, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(8.dp))
+    val saidas = FinanceRepository.categorias.filter { it.tipo != "Entrada" }
+    val entradas = FinanceRepository.categorias.filter { it.tipo == "Entrada" }
+    val lista = if (aba == 0) saidas else entradas
 
-                OutlinedTextField(
-                    value = nomeNovo,
-                    onValueChange = { nomeNovo = it },
-                    placeholder = { Text("Nome da categoria") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions.Default,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Petroleo,
-                        unfocusedBorderColor = Divisor
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row {
-                    SeletorTipo("ENTRADA", tipoNovo == "ENTRADA") { tipoNovo = "ENTRADA" }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    SeletorTipo("SAIDA", tipoNovo == "SAIDA") { tipoNovo = "SAIDA" }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Button(
-                    onClick = {
+    TelaCadastroSimples(
+        titulo = "Categorias",
+        subtitulo = "${FinanceRepository.categorias.size} cadastradas",
+        onVoltar = onVoltarClick,
+        busy = busy,
+        erro = erro,
+        formulario = if (somenteLeitura) null else {
+            {
+                FfCampo(nomeNovo, { nomeNovo = it.take(60) }, "Nome da categoria", icone = FfIcons.Categoria)
+                FfSegmentado(listOf("Saída", "Entrada"), tipoNovo, { tipoNovo = it })
+                FfBotao(
+                    "Adicionar categoria",
+                    {
                         if (nomeNovo.isNotBlank()) {
-                            scope.launch {execute {FinanceRepository.createCat(nomeNovo.trim(),if(tipoNovo=="ENTRADA")"Entrada" else "Saida");nomeNovo=""}}
+                            scope.launch {
+                                execute {
+                                    FinanceRepository.createCat(nomeNovo.trim(), if (tipoNovo == 1) "Entrada" else "Saida")
+                                    nomeNovo = ""
+                                    aba = tipoNovo
+                                }
+                            }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Petroleo)
-                ) {
-                    Text("Adicionar", color = Branco, fontWeight = FontWeight.SemiBold)
-                }
+                    Modifier.fillMaxWidth(),
+                    icone = FfIcons.Mais,
+                    enabled = nomeNovo.isNotBlank() && !busy,
+                )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(FinanceRepository.categorias, key = { it.id }) { categoria ->
-                    CardCategoria(categoria,somenteLeitura,{nome->scope.launch {execute {FinanceRepository.editCat(categoria.id,nome)}}},{scope.launch {execute {FinanceRepository.deleteCat(categoria.id)}}})
+        },
+    ) {
+        FfSegmentado(listOf("Saídas (${saidas.size})", "Entradas (${entradas.size})"), aba, { aba = it })
+        if (lista.isEmpty() && !busy) {
+            FfVazio("Nenhuma categoria", "Cadastre a primeira acima.", icone = FfIcons.Categoria)
+        } else {
+            FfGrupo {
+                lista.forEachIndexed { i, c ->
+                    if (i > 0) FfDivisor(inicio = 72.dp)
+                    LinhaCadastro(
+                        titulo = c.titulo,
+                        subtitulo = if (c.tipo == "Entrada") "Entrada" else "Saída",
+                        icone = if (c.tipo == "Entrada") FfIcons.SetaSubindo else FfIcons.SetaDescendo,
+                        tom = if (c.tipo == "Entrada") Tom.ENTRADA else Tom.NEUTRO,
+                        doSistema = c.ehSistema,
+                        somenteLeitura = somenteLeitura,
+                        rotuloEdicao = "Nome da categoria",
+                        onEditar = { nome -> scope.launch { execute { FinanceRepository.editCat(c.id, nome) } } },
+                        onExcluir = { scope.launch { execute { FinanceRepository.deleteCat(c.id) } } },
+                    )
                 }
             }
         }
     }
 }
 
+// Esqueleto comum de Categorias e Formas de pagamento: topo, formulário de inclusão e lista.
 @Composable
-private fun SeletorTipo(label: String, selecionado: Boolean, onClick: () -> Unit) {
-    val texto = if (label == "ENTRADA") "Entrada" else "Saída"
-    val cor = if (selecionado) Petroleo else CinzaSuave
-    val corTexto = if (selecionado) Branco else TextoSecundario
-
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(cor)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(texto, color = corTexto, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+internal fun TelaCadastroSimples(
+    titulo: String,
+    subtitulo: String?,
+    onVoltar: () -> Unit,
+    busy: Boolean,
+    erro: String?,
+    formulario: (@Composable () -> Unit)?,
+    lista: @Composable () -> Unit,
+) {
+    val cores = FfTheme.cores
+    Column(Modifier.fillMaxSize()) {
+        FfTopo(titulo, subtitulo = subtitulo, onVoltar = onVoltar)
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = cores.destaque, trackColor = cores.linha)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = MargemTela)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                erro?.let { FfAviso(it, tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo) }
+                if (formulario != null) {
+                    FfCartao(Modifier.fillMaxWidth().ffEntrada(0)) {
+                        FfRotuloGrupo("Novo cadastro")
+                        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { formulario() }
+                    }
+                } else {
+                    FfAviso("Você pode consultar, mas não alterar estes cadastros.", tom = Tom.INFO, icone = FfIcons.Cadeado)
+                }
+                Column(Modifier.ffEntrada(1), verticalArrangement = Arrangement.spacedBy(12.dp)) { lista() }
+            }
+        }
     }
 }
 
+// Linha de um cadastro com editar e excluir (ou o selo "Padrão" nos itens do sistema).
 @Composable
-private fun CardCategoria(categoria: CategoriaDto,somenteLeitura:Boolean,onEdit:(String)->Unit,onDelete:()->Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(SuperficieCard)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(categoria.titulo, color = TextoPrincipal, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Spacer(modifier = Modifier.height(4.dp))
-            val corTipo = if (categoria.tipo == "Entrada") VerdeEsmeralda else Vermelho
-            Text(
-                if (categoria.tipo == "Entrada") "Entrada" else "Saída",
-                color = corTipo,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        if(categoria.ehSistema || somenteLeitura) Text(if(categoria.ehSistema) "Sistema" else "Leitura",color=TextoSecundario)
-        else {
-            var editando by remember {mutableStateOf(false)}
-            var nome by remember(categoria.id) {mutableStateOf(categoria.titulo)}
-            var excluir by remember {mutableStateOf(false)}
-            Column {
-                TextButton(onClick={editando=true}){Text("Editar")}
-                TextButton(onClick={excluir=true}){Text("Excluir")}
+internal fun LinhaCadastro(
+    titulo: String,
+    subtitulo: String?,
+    icone: ImageVector,
+    tom: Tom,
+    doSistema: Boolean,
+    somenteLeitura: Boolean,
+    rotuloEdicao: String,
+    onEditar: (String) -> Unit,
+    onExcluir: () -> Unit,
+) {
+    val cores = FfTheme.cores
+    var editando by remember { mutableStateOf(false) }
+    var excluir by remember { mutableStateOf(false) }
+    var nome by remember(titulo) { mutableStateOf(titulo) }
+    FfLinha(
+        titulo = titulo,
+        subtitulo = subtitulo,
+        icone = icone,
+        tom = tom,
+        final = {
+            when {
+                doSistema -> FfSelo("Padrão", Tom.NEUTRO, icone = FfIcons.Cadeado)
+                somenteLeitura -> Unit
+                else -> Row {
+                    FfBotaoIcone(FfIcons.Editar, "Editar $titulo", { nome = titulo; editando = true })
+                    FfBotaoIcone(FfIcons.Lixeira, "Excluir $titulo", { excluir = true }, cor = cores.saidaTinta)
+                }
             }
-            if(editando)AlertDialog(onDismissRequest={editando=false},title={Text("Editar")},text={OutlinedTextField(value=nome,onValueChange={nome=it})},
-                confirmButton={TextButton(onClick={editando=false;onEdit(nome.trim())}){Text("Salvar")}},dismissButton={TextButton(onClick={editando=false}){Text("Cancelar")}})
-            if(excluir)AlertDialog(onDismissRequest={excluir=false},title={Text("Excluir cadastro?")},text={Text(categoria.titulo)},
-                confirmButton={TextButton(onClick={excluir=false;onDelete()}){Text("Excluir")}},dismissButton={TextButton(onClick={excluir=false}){Text("Cancelar")}})
-        }
+        },
+    )
+    if (editando) {
+        AlertDialog(
+            onDismissRequest = { editando = false },
+            containerColor = cores.superficie,
+            shape = RoundedCornerShape(28.dp),
+            title = { Text("Editar", style = MaterialTheme.typography.titleLarge, color = cores.tinta) },
+            text = { FfCampo(nome, { nome = it.take(60) }, rotuloEdicao) },
+            confirmButton = {
+                FfBotao("Salvar", { editando = false; onEditar(nome.trim()) }, enabled = nome.isNotBlank())
+            },
+            dismissButton = { FfBotao("Cancelar", { editando = false }, estilo = EstiloBotao.TEXTO) },
+        )
+    }
+    if (excluir) {
+        FfConfirmar(
+            titulo = "Excluir cadastro?",
+            mensagem = "“$titulo” será excluído dos cadastros.",
+            confirmar = "Excluir",
+            onConfirmar = { excluir = false; onExcluir() },
+            onCancelar = { excluir = false },
+        )
     }
 }

@@ -2,42 +2,104 @@ package com.fleetflow.mobile.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fleetflow.mobile.data.repository.FinanceRepository
 import com.fleetflow.mobile.data.repository.ViagensRepository
 import com.fleetflow.mobile.ui.components.AppDropdown
-import com.fleetflow.mobile.ui.components.EmptyState
+import com.fleetflow.mobile.ui.components.BarraProporcao
+import com.fleetflow.mobile.ui.components.EstiloBotao
+import com.fleetflow.mobile.ui.components.FfAviso
+import com.fleetflow.mobile.ui.components.FfBotao
+import com.fleetflow.mobile.ui.components.FfBotaoIcone
+import com.fleetflow.mobile.ui.components.FfCampo
+import com.fleetflow.mobile.ui.components.FfCampoData
+import com.fleetflow.mobile.ui.components.FfCartao
+import com.fleetflow.mobile.ui.components.FfChip
+import com.fleetflow.mobile.ui.components.FfConfirmar
+import com.fleetflow.mobile.ui.components.FfDivisor
+import com.fleetflow.mobile.ui.components.FfEsqueleto
+import com.fleetflow.mobile.ui.components.FfEspacoFab
+import com.fleetflow.mobile.ui.components.FfFab
+import com.fleetflow.mobile.ui.components.FfFiltros
+import com.fleetflow.mobile.ui.components.FfLinha
+import com.fleetflow.mobile.ui.components.FfRotuloGrupo
+import com.fleetflow.mobile.ui.components.FfSegmentado
+import com.fleetflow.mobile.ui.components.FfSelo
+import com.fleetflow.mobile.ui.components.FfTelaFormulario
+import com.fleetflow.mobile.ui.components.FfTopo
+import com.fleetflow.mobile.ui.components.FfValor
+import com.fleetflow.mobile.ui.components.FfVazio
+import com.fleetflow.mobile.ui.components.MargemTela
 import com.fleetflow.mobile.ui.components.MoneyField
+import com.fleetflow.mobile.ui.components.Tom
+import com.fleetflow.mobile.ui.components.dataDaTela
+import com.fleetflow.mobile.ui.components.diaRelativo
+import com.fleetflow.mobile.ui.components.ffEntrada
 import com.fleetflow.mobile.ui.components.formatMoney
+import com.fleetflow.mobile.ui.components.reais
+import com.fleetflow.mobile.ui.components.valorApi
+import com.fleetflow.mobile.ui.icons.FfIcons
+import com.fleetflow.mobile.ui.theme.FfTexto
+import com.fleetflow.mobile.ui.theme.FfTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
 // ============================================================
-// MODELO
+// MODELO (usado também pelo FinanceRepository)
 // ============================================================
 
 enum class Tipo {
@@ -67,10 +129,6 @@ data class Movimentacao(
     val viagemId: String? = null
 )
 
-// ============================================================
-// REPOSITÓRIO
-// ============================================================
-
 object MovimentacaoRepo {
     val itens = mutableStateListOf<Movimentacao>()
 
@@ -86,79 +144,85 @@ val FORMAS: List<String>
     get() = FinanceRepository.formas.map { it.nome }
 
 fun tipoDaCategoria(cat: String): Tipo =
-    if (
-        FinanceRepository.categorias.firstOrNull {
-            it.titulo == cat
-        }?.tipo == "Entrada"
-    ) {
-        Tipo.ENTRADA
-    } else {
-        Tipo.SAIDA
-    }
+    if (FinanceRepository.categorias.firstOrNull { it.titulo == cat }?.tipo == "Entrada") Tipo.ENTRADA else Tipo.SAIDA
 
-fun centsToBRL(cents: Long): String =
-    "R$ " + formatMoney(cents.toString())
+fun centsToBRL(cents: Long): String = "R$ " + formatMoney(cents.toString())
 
-val hoje: String =
-    SimpleDateFormat(
-        "dd/MM/yyyy",
-        Locale.forLanguageTag("pt-BR")
-    ).format(Date())
+val hoje: String
+    get() = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR")).format(Date())
 
 // ============================================================
-// TELA PRINCIPAL
+// TELA
 // ============================================================
 
+// Finanças 2.0: resumo do filtro, busca, filtros em chips, lista agrupada por dia com
+// rolagem contínua e o lançamento em tela cheia. Tocar num lançamento abre as ações.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinancasScreen(
     onMessage: (String) -> Unit,
     onCategorias: () -> Unit = {},
     onFormas: () -> Unit = {},
-    onDividas: () -> Unit = {}
+    onDividas: () -> Unit = {},
+    abrirNovo: Boolean = false,
+    onNovoAberto: () -> Unit = {},
 ) {
+    val cores = FfTheme.cores
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Movimentacao?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var carregandoMais by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busca by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var tipo by remember { mutableStateOf("") }
-    var page by remember { mutableStateOf(1) }
-
-    val scope = rememberCoroutineScope()
+    var page by remember { mutableIntStateOf(1) }
+    var carregouUmaVez by remember { mutableStateOf(false) }
+    var selecionada by remember { mutableStateOf<Movimentacao?>(null) }
+    var excluindo by remember { mutableStateOf<Movimentacao?>(null) }
+    var menu by remember { mutableStateOf(false) }
 
     suspend fun load() {
         busy = true
         error = null
-
+        page = 1
         runCatching {
             FinanceRepository.catalogs()
-            FinanceRepository.load(page, busca, status, tipo)
-        }.onFailure {
-            error = it.message
-        }
-
+            FinanceRepository.load(1, busca, status, tipo)
+        }.onFailure { error = it.message }
         busy = false
+        carregouUmaVez = true
     }
 
-    LaunchedEffect(page, status, tipo) {
-        load()
+    suspend fun carregarMais() {
+        if (carregandoMais || busy || page >= FinanceRepository.totalPages) return
+        carregandoMais = true
+        runCatching { FinanceRepository.load(page + 1, busca, status, tipo, acumular = true) }
+            .onSuccess { page += 1 }
+            .onFailure { onMessage(it.message ?: "Não foi possível carregar mais lançamentos") }
+        carregandoMais = false
     }
 
+    LaunchedEffect(status, tipo) { load() }
+    LaunchedEffect(abrirNovo) {
+        if (abrirNovo) {
+            editing = null
+            showForm = true
+            onNovoAberto()
+        }
+    }
     BackHandler(enabled = showForm) {
         showForm = false
         editing = null
     }
 
     if (showForm) {
-        NovoLancamentoForm(
-            onInvalid = {
-                onMessage(
-                    "Preencha valor, descrição, categoria, forma de pagamento e datas válidas"
-                )
-            },
+        FormularioLancamento(
             initial = editing,
             busy = busy,
+            onInvalid = { onMessage("Preencha valor, descrição, categoria, forma de pagamento e datas válidas") },
             onCancel = {
                 showForm = false
                 editing = null
@@ -166,726 +230,456 @@ fun FinancasScreen(
             onSave = { m ->
                 scope.launch {
                     busy = true
-
-                    runCatching {
-                        FinanceRepository.save(m)
-                    }.onSuccess { id ->
-
-                        m.comprovanteUri?.let { uri ->
-                            runCatching {
-                                FinanceRepository.upload(id, uri)
-                            }.onFailure {
-                                onMessage(
-                                    "Lançamento salvo. Comprovante não enviado: ${it.message}"
-                                )
+                    runCatching { FinanceRepository.save(m) }
+                        .onSuccess { id ->
+                            m.comprovanteUri?.let { uri ->
+                                runCatching { FinanceRepository.upload(id, uri) }
+                                    .onFailure { onMessage("Lançamento salvo. Comprovante não enviado: ${it.message}") }
                             }
+                            showForm = false
+                            editing = null
+                            onMessage(if (m.syncVersion == null) "Lançamento salvo" else "Lançamento atualizado")
+                            runCatching { FinanceRepository.load(1, busca, status, tipo); page = 1 }
+                                .onFailure { onMessage("Salvo. Falha ao atualizar a lista: ${it.message}") }
                         }
-
-                        showForm = false
-                        editing = null
-
-                        onMessage("Lançamento salvo na API")
-
-                        runCatching {
-                            FinanceRepository.load(page, busca, status, tipo)
-                        }.onFailure {
-                            onMessage(
-                                "Salvo. Falha ao atualizar a lista: ${it.message}"
-                            )
-                        }
-
-                    }.onFailure {
-                        onMessage(it.message ?: "Falha ao salvar")
-                    }
-
+                        .onFailure { onMessage(it.message ?: "Falha ao salvar") }
                     busy = false
                 }
-            }
+            },
         )
-    } else {
-        Column(Modifier.fillMaxSize()) {
+        return
+    }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                TextButton(onClick = onCategorias) {
-                    Text("Categorias")
-                }
-
-                TextButton(onClick = onFormas) {
-                    Text("Pagamentos")
-                }
-
-                TextButton(onClick = onDividas) {
-                    Text("Dívidas")
-                }
-            }
-
-            Row(
-                Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = busca,
-                    onValueChange = { busca = it },
-                    label = { Text("Buscar descrição") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-
-                TextButton(
-                    onClick = {
-                        page = 1
-                        scope.launch { load() }
-                    }
-                ) {
-                    Text("Buscar")
-                }
-            }
-
-            Row(
-                Modifier.padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppDropdown(
-                    "Status",
-                    listOf("Todos", "Pendente", "Pago"),
-                    status.ifEmpty { "Todos" },
-                    {
-                        status = if (it == "Todos") "" else it
-                        page = 1
-                    },
-                    Modifier.weight(1f)
-                )
-
-                AppDropdown(
-                    "Tipo",
-                    listOf("Todos", "Entrada", "Saída"),
-                    if (tipo == "Saida") "Saída" else tipo.ifEmpty { "Todos" },
-                    {
-                        tipo = when (it) {
-                            "Todos" -> ""
-                            "Saída" -> "Saida"
-                            else -> it
-                        }
-                        page = 1
-                    },
-                    Modifier.weight(1f)
-                )
-            }
-
-            if (busy) {
-                LinearProgressIndicator(
-                    Modifier.fillMaxWidth()
-                )
-            }
-
-            error?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-
-            Box(Modifier.weight(1f)) {
-                MovimentacoesList(
-                    MovimentacaoRepo.itens,
-                    onAdd = {
-                        editing = null
-                        showForm = true
-                    },
-                    onEdit = {
-                        editing = it
-                        showForm = true
-                    },
-                    onPay = { m ->
-                        scope.launch {
-                            runCatching {
-                                FinanceRepository.pay(m)
-                                load()
-                            }.onFailure {
-                                onMessage(it.message ?: "Erro")
-                            }
-                        }
-                    },
-                    onDelete = { m ->
-                        scope.launch {
-                            runCatching {
-                                FinanceRepository.delete(m)
-                                load()
-                            }.onFailure {
-                                onMessage(it.message ?: "Erro")
-                            }
-                        }
-                    }
-                )
-            }
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    enabled = page > 1 && !busy,
-                    onClick = { page-- }
-                ) {
-                    Text("Anterior")
-                }
-
-                Text("$page / ${FinanceRepository.totalPages}")
-
-                TextButton(
-                    enabled = page < FinanceRepository.totalPages && !busy,
-                    onClick = { page++ }
-                ) {
-                    Text("Próxima")
-                }
-            }
+    val itens = MovimentacaoRepo.itens
+    val listState = rememberLazyListState()
+    // Rolagem contínua: perto do fim, busca a próxima página.
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val ultimo = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            ultimo >= info.totalItemsCount - 4
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect { carregarMais() }
+    }
+    val grupos by remember {
+        derivedStateOf {
+            itens.groupBy { dataDaTela(it.data) }.entries.toList()
         }
     }
-}
 
-// ============================================================
-// LISTA DE MOVIMENTAÇÕES
-// ============================================================
-
-@Composable
-private fun MovimentacoesList(
-    itens: List<Movimentacao>,
-    onAdd: () -> Unit,
-    onEdit: (Movimentacao) -> Unit,
-    onPay: (Movimentacao) -> Unit,
-    onDelete: (Movimentacao) -> Unit
-) {
     Box(Modifier.fillMaxSize()) {
-
-        if (itens.isEmpty()) {
-            EmptyState(
-                icon = Icons.Filled.Inbox,
-                title = "Nenhuma movimentação",
-                message = "Toque em adicionar para registrar a primeira entrada ou saída.",
-                actionLabel = "Adicionar",
-                onAction = onAdd,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        } else {
-            Column(Modifier.fillMaxSize()) {
-
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        "Movimentações",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-
-                    Text(
-                        "Saldo atual: R$ ${FinanceRepository.saldo?.saldoAtual ?: "0.00"}",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
-                    val entradas =
-                        java.math.BigDecimal(
-                            FinanceRepository.totais?.entradas ?: "0"
-                        ).movePointRight(2).toLong()
-
-                    val saidas =
-                        java.math.BigDecimal(
-                            FinanceRepository.totais?.saidas ?: "0"
-                        ).movePointRight(2).toLong()
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ResumoChip(
-                            "Entradas",
-                            centsToBRL(entradas),
-                            MaterialTheme.colorScheme.tertiary
+        Column(Modifier.fillMaxSize()) {
+            FfTopo(
+                "Finanças",
+                subtitulo = FinanceRepository.saldo?.let { "Saldo em caixa ${reais(valorApi(it.saldoAtual))}" },
+            ) {
+                FfBotaoIcone(FfIcons.Atualizar, "Atualizar", { scope.launch { load() } })
+                Box {
+                    FfBotaoIcone(FfIcons.MaisOpcoes, "Cadastros financeiros", { menu = true })
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = cores.superficie) {
+                        DropdownMenuItem(
+                            text = { Text("Categorias") },
+                            leadingIcon = { Icon(FfIcons.Categoria, null) },
+                            onClick = { menu = false; onCategorias() },
                         )
-
-                        ResumoChip(
-                            "Saídas",
-                            centsToBRL(saidas),
-                            MaterialTheme.colorScheme.error
+                        DropdownMenuItem(
+                            text = { Text("Formas de pagamento") },
+                            leadingIcon = { Icon(FfIcons.Cartao, null) },
+                            onClick = { menu = false; onFormas() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Financiamentos") },
+                            leadingIcon = { Icon(FfIcons.Banco, null) },
+                            onClick = { menu = false; onDividas() },
                         )
                     }
                 }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = cores.destaque, trackColor = cores.linha)
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 88.dp)
-                ) {
-                    items(itens, key = { it.id }) { m ->
-                        Column {
-                            MovRow(m)
-
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(onClick = { onEdit(m) }) {
-                                    Text("Editar")
-                                }
-
-                                if (m.status == StatusMov.PENDENTE) {
-                                    TextButton(onClick = { onPay(m) }) {
-                                        Text("Pagar/Receber")
-                                    }
-                                }
-
-                                var confirm by remember {
-                                    mutableStateOf(false)
-                                }
-
-                                TextButton(
-                                    onClick = { confirm = true }
-                                ) {
-                                    Text("Excluir")
-                                }
-
-                                if (confirm) {
-                                    AlertDialog(
-                                        onDismissRequest = {
-                                            confirm = false
-                                        },
-                                        title = {
-                                            Text("Excluir lançamento?")
-                                        },
-                                        text = {
-                                            Text(m.descricao)
-                                        },
-                                        confirmButton = {
-                                            TextButton(
-                                                onClick = {
-                                                    confirm = false
-                                                    onDelete(m)
-                                                }
-                                            ) {
-                                                Text("Excluir")
-                                            }
-                                        },
-                                        dismissButton = {
-                                            TextButton(
-                                                onClick = {
-                                                    confirm = false
-                                                }
-                                            ) {
-                                                Text("Cancelar")
-                                            }
-                                        }
-                                    )
-                                }
-                            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = MargemTela, end = MargemTela, top = 4.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item(key = "resumo") { ResumoFiltro(Modifier.widthIn(max = 720.dp).ffEntrada(0)) }
+                item(key = "busca") {
+                    FfCampo(
+                        valor = busca,
+                        onValor = { busca = it },
+                        rotulo = "Buscar pela descrição",
+                        icone = FfIcons.Buscar,
+                        teclado = KeyboardOptions(imeAction = ImeAction.Search),
+                        acoesTeclado = KeyboardActions(onSearch = { focus.clearFocus(); scope.launch { load() } }),
+                        modifier = Modifier.widthIn(max = 720.dp),
+                        final = if (busca.isNotEmpty()) {
+                            { FfBotaoIcone(FfIcons.Fechar, "Limpar busca", { busca = ""; focus.clearFocus(); scope.launch { load() } }) }
+                        } else null,
+                    )
+                }
+                item(key = "filtros") {
+                    FfFiltros(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                        FfChip("Todos", status.isEmpty() && tipo.isEmpty(), { status = ""; tipo = "" })
+                        FfChip("Pendentes", status == "Pendente", { status = if (status == "Pendente") "" else "Pendente" }, icone = FfIcons.Ampulheta)
+                        FfChip("Pagos", status == "Pago", { status = if (status == "Pago") "" else "Pago" }, icone = FfIcons.CheckCirculo)
+                        FfChip("Entradas", tipo == "Entrada", { tipo = if (tipo == "Entrada") "" else "Entrada" }, icone = FfIcons.SetaSubindo)
+                        FfChip("Saídas", tipo == "Saida", { tipo = if (tipo == "Saida") "" else "Saida" }, icone = FfIcons.SetaDescendo)
+                    }
+                }
+                error?.let { msg ->
+                    item(key = "erro") {
+                        FfAviso(msg, Modifier.widthIn(max = 720.dp), tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo, acao = "Tentar de novo", onAcao = { scope.launch { load() } })
+                    }
+                }
+                if (!carregouUmaVez && itens.isEmpty()) {
+                    items(4, key = { "esq$it" }) { FfEsqueleto(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(64.dp), RoundedCornerShape(16.dp)) }
+                } else if (itens.isEmpty() && !busy) {
+                    item(key = "vazio") {
+                        FfVazio(
+                            titulo = if (busca.isBlank() && status.isEmpty() && tipo.isEmpty()) "Nenhum lançamento ainda" else "Nada encontrado",
+                            mensagem = if (busca.isBlank() && status.isEmpty() && tipo.isEmpty()) "Registre a primeira entrada ou saída pelo botão Lançamento."
+                            else "Troque os filtros ou a busca para ver outros lançamentos.",
+                            icone = FfIcons.Recibo,
+                            acao = "Novo lançamento",
+                            onAcao = { editing = null; showForm = true },
+                        )
+                    }
+                }
+                grupos.forEach { (dia, doDia) ->
+                    item(key = "dia-${dia ?: "sem"}-${doDia.first().id}") {
+                        val total = doDia.sumOf { if (it.tipo == Tipo.ENTRADA) it.valorCentavos else -it.valorCentavos } / 100.0
+                        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                dia?.let { diaRelativo(it) } ?: "Sem data",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = cores.tinta2,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                (if (total < 0) "− " else "+ ") + reais(kotlin.math.abs(total)),
+                                style = FfTexto.valor.copy(fontSize = MaterialTheme.typography.labelLarge.fontSize),
+                                color = if (total < 0) cores.tinta3 else cores.entradaTinta,
+                            )
                         }
                     }
+                    items(doDia, key = { it.id }) { m ->
+                        LinhaLancamento(m, Modifier.widthIn(max = 720.dp), onClick = { selecionada = m })
+                    }
                 }
+                if (carregandoMais) {
+                    item(key = "mais") { FfEsqueleto(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(64.dp), RoundedCornerShape(16.dp)) }
+                }
+                item(key = "fim") { FfEspacoFab() }
             }
         }
-
-        FloatingActionButton(
-            onClick = onAdd,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = "Adicionar"
-            )
-        }
-    }
-}
-
-@Composable
-private fun RowScope.ResumoChip(
-    label: String,
-    valor: String,
-    cor: Color
-) {
-    Card(Modifier.weight(1f)) {
-        Column(Modifier.padding(12.dp)) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Text(
-                valor,
-                style = MaterialTheme.typography.titleMedium,
-                color = cor
-            )
-        }
-    }
-}
-
-@Composable
-private fun MovRow(m: Movimentacao) {
-    val entrada = m.tipo == Tipo.ENTRADA
-
-    val cor = if (entrada) {
-        MaterialTheme.colorScheme.tertiary
-    } else {
-        MaterialTheme.colorScheme.error
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (entrada) {
-                    Icons.Filled.TrendingUp
-                } else {
-                    Icons.Filled.TrendingDown
-                },
-                null,
-                tint = cor
-            )
-        }
-
-        Spacer(Modifier.width(12.dp))
-
-        Column(Modifier.weight(1f)) {
-            Text(
-                m.descricao,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                "${m.categoria} • ${m.data}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (m.viagemId != null) {
-                Text(
-                    "Vinculado a uma viagem",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                (if (entrada) "+" else "-") + centsToBRL(m.valorCentavos),
-                color = cor,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            if (m.status == StatusMov.PENDENTE) {
-                Text(
-                    "Pendente",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-            }
-        }
-    }
-
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-    )
-}
-
-// ============================================================
-// FORMULÁRIO
-// ============================================================
-
-@Composable
-private fun NovoLancamentoForm(
-    onInvalid: () -> Unit = {},
-    initial: Movimentacao? = null,
-    busy: Boolean = false,
-    onCancel: () -> Unit,
-    onSave: (Movimentacao) -> Unit
-) {
-    var viagemSelecionada by remember(initial) {
-        mutableStateOf(initial?.viagemId)
-    }
-
-    LaunchedEffect(Unit) {
-        runCatching {
-            ViagensRepository.carregar()
-        }
-    }
-
-    val opcoesViagem = ViagensRepository.viagens.map {
-        "${it.rota.nome} - ${it.veiculo.placa} - ${it.id.take(8)}"
-    }
-
-    val viagemAtual = ViagensRepository.viagens.firstOrNull {
-        it.id == viagemSelecionada
-    }
-
-    val nomeViagemSelecionada = viagemAtual?.let {
-        "${it.rota.nome} - ${it.veiculo.placa} - ${it.id.take(8)}"
-    }
-
-    var valor by remember(initial) {
-        mutableStateOf(initial?.valorCentavos?.toString() ?: "")
-    }
-
-    var descricao by remember(initial) {
-        mutableStateOf(initial?.descricao ?: "")
-    }
-
-    var categoria by remember(initial) {
-        mutableStateOf(initial?.categoria)
-    }
-
-    var forma by remember(initial) {
-        mutableStateOf(initial?.formaPagamento)
-    }
-
-    var status by remember(initial) {
-        mutableStateOf(initial?.status ?: StatusMov.PENDENTE)
-    }
-
-    var vencimento by remember(initial) {
-        mutableStateOf(initial?.dataVencimento ?: hoje)
-    }
-
-    var pagamento by remember(initial) {
-        mutableStateOf(
-            initial?.dataPagamento?.takeIf { it.isNotBlank() } ?: hoje
+        FfFab(
+            "Lançamento",
+            FfIcons.Mais,
+            { editing = null; showForm = true },
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(MargemTela),
+            descricao = "Novo lançamento",
         )
     }
 
-    var comprovante by remember {
-        mutableStateOf<Uri?>(null)
+    // Ações do lançamento tocado.
+    selecionada?.let { m ->
+        val estado = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { selecionada = null },
+            sheetState = estado,
+            containerColor = cores.superficie,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = MargemTela).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(m.descricao, style = MaterialTheme.typography.titleLarge, color = cores.tinta, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${m.categoria} · ${m.formaPagamento}", style = MaterialTheme.typography.bodyMedium, color = cores.tinta3, modifier = Modifier.weight(1f))
+                    FfValor(m.valorCentavos / 100.0, m.tipo == Tipo.ENTRADA)
+                }
+                Text(
+                    buildString {
+                        if (!m.dataVencimento.isNullOrBlank()) append("Vencimento ${m.dataVencimento}")
+                        if (m.status == StatusMov.PAGO && !m.dataPagamento.isNullOrBlank()) {
+                            if (isNotEmpty()) append(" · ")
+                            append(if (m.tipo == Tipo.ENTRADA) "recebido em ${m.dataPagamento}" else "pago em ${m.dataPagamento}")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cores.tinta3,
+                )
+                FfDivisor()
+                if (m.status == StatusMov.PENDENTE) {
+                    FfBotao(
+                        if (m.tipo == Tipo.ENTRADA) "Marcar como recebido" else "Marcar como pago",
+                        {
+                            selecionada = null
+                            scope.launch {
+                                runCatching { FinanceRepository.pay(m); load() }
+                                    .onSuccess { onMessage(if (m.tipo == Tipo.ENTRADA) "Recebimento registrado" else "Pagamento registrado") }
+                                    .onFailure { onMessage(it.message ?: "Erro") }
+                            }
+                        },
+                        Modifier.fillMaxWidth(),
+                        icone = FfIcons.CheckCirculo,
+                        grande = true,
+                    )
+                }
+                FfBotao(
+                    "Editar",
+                    { selecionada = null; editing = m; showForm = true },
+                    Modifier.fillMaxWidth(),
+                    estilo = EstiloBotao.CONTORNO,
+                    icone = FfIcons.Editar,
+                    grande = true,
+                )
+                FfBotao(
+                    "Excluir",
+                    { selecionada = null; excluindo = m },
+                    Modifier.fillMaxWidth(),
+                    estilo = EstiloBotao.TEXTO,
+                    icone = FfIcons.Lixeira,
+                )
+            }
+        }
     }
 
-    var tentouSalvar by remember {
-        mutableStateOf(false)
+    excluindo?.let { m ->
+        FfConfirmar(
+            titulo = "Excluir lançamento?",
+            mensagem = "${m.descricao} · ${centsToBRL(m.valorCentavos)}",
+            confirmar = "Excluir",
+            onConfirmar = {
+                excluindo = null
+                scope.launch {
+                    runCatching { FinanceRepository.delete(m); load() }
+                        .onSuccess { onMessage("Lançamento excluído") }
+                        .onFailure { onMessage(it.message ?: "Erro") }
+                }
+            },
+            onCancelar = { excluindo = null },
+        )
+    }
+}
+
+// Entradas x saídas do filtro atual (totais que a API devolve com a página).
+@Composable
+private fun ResumoFiltro(modifier: Modifier = Modifier) {
+    val cores = FfTheme.cores
+    val entradas = valorApi(FinanceRepository.totais?.entradas)
+    val saidas = valorApi(FinanceRepository.totais?.saidas)
+    FfCartao(modifier.fillMaxWidth()) {
+        Row {
+            Column(Modifier.weight(1f)) {
+                Text("Entradas", style = MaterialTheme.typography.bodySmall, color = cores.tinta3)
+                Text(reais(entradas), style = FfTexto.valor, color = cores.entradaTinta, maxLines = 1)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text("Saídas", style = MaterialTheme.typography.bodySmall, color = cores.tinta3)
+                Text(reais(saidas), style = FfTexto.valor, color = cores.tinta, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (entradas + saidas > 0) {
+            BarraProporcao(listOf(entradas.toFloat() to cores.serieEntrada, saidas.toFloat() to cores.serieSaida), altura = 10.dp)
+        } else {
+            BarraProporcao(listOf(1f to cores.afundado), altura = 10.dp)
+        }
+    }
+}
+
+// Uma linha da lista: ícone pelo tipo, descrição, categoria e forma, valor e situação.
+@Composable
+private fun LinhaLancamento(m: Movimentacao, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val entrada = m.tipo == Tipo.ENTRADA
+    val vencimento = dataDaTela(m.dataVencimento)
+    val atrasado = m.status == StatusMov.PENDENTE && vencimento != null && vencimento.isBefore(LocalDate.now())
+    FfCartao(modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(0.dp)) {
+        FfLinha(
+            titulo = m.descricao,
+            subtitulo = "${m.categoria} · ${m.formaPagamento}",
+            icone = if (entrada) FfIcons.SetaSubindo else FfIcons.SetaDescendo,
+            tom = if (entrada) Tom.ENTRADA else Tom.NEUTRO,
+            final = {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FfValor(m.valorCentavos / 100.0, entrada)
+                    when {
+                        atrasado -> FfSelo("Atrasado", Tom.SAIDA)
+                        m.status == StatusMov.PENDENTE -> FfSelo("Pendente", Tom.ALERTA)
+                        entrada -> FfSelo("Recebido", Tom.ENTRADA)
+                        else -> FfSelo("Pago", Tom.NEUTRO)
+                    }
+                }
+            },
+        )
+    }
+}
+
+// ============================================================
+// FORMULÁRIO (tela cheia)
+// ============================================================
+
+@Composable
+private fun FormularioLancamento(
+    initial: Movimentacao?,
+    busy: Boolean,
+    onInvalid: () -> Unit,
+    onCancel: () -> Unit,
+    onSave: (Movimentacao) -> Unit,
+) {
+    val cores = FfTheme.cores
+    var viagemSelecionada by remember(initial) { mutableStateOf(initial?.viagemId) }
+    LaunchedEffect(Unit) {
+        runCatching { FinanceRepository.catalogs() }
+        runCatching { ViagensRepository.carregar() }
+    }
+    fun rotuloViagem(v: com.fleetflow.mobile.data.model.ViagemDto) = "${v.rota.nome} · ${v.veiculo.placa} · ${v.id.take(8)}"
+    val opcoesViagem = ViagensRepository.viagens.map { rotuloViagem(it) }
+    val nomeViagemSelecionada = ViagensRepository.viagens.firstOrNull { it.id == viagemSelecionada }?.let { rotuloViagem(it) }
+
+    var tipo by remember(initial) { mutableStateOf(initial?.tipo ?: Tipo.SAIDA) }
+    var valor by remember(initial) { mutableStateOf(initial?.valorCentavos?.toString() ?: "") }
+    var descricao by remember(initial) { mutableStateOf(initial?.descricao ?: "") }
+    var categoria by remember(initial) { mutableStateOf(initial?.categoria) }
+    var forma by remember(initial) { mutableStateOf(initial?.formaPagamento) }
+    var status by remember(initial) { mutableStateOf(initial?.status ?: StatusMov.PENDENTE) }
+    var vencimento by remember(initial) { mutableStateOf(initial?.dataVencimento?.takeIf { it.isNotBlank() } ?: hoje) }
+    var pagamento by remember(initial) { mutableStateOf(initial?.dataPagamento?.takeIf { it.isNotBlank() } ?: hoje) }
+    var comprovante by remember { mutableStateOf<Uri?>(null) }
+    var tentouSalvar by remember { mutableStateOf(false) }
+
+    val categoriasDoTipo = FinanceRepository.categorias
+        .filter { (it.tipo == "Entrada") == (tipo == Tipo.ENTRADA) }
+        .map { it.titulo }
+    // Trocar o tipo limpa a categoria que não combina mais.
+    LaunchedEffect(tipo, FinanceRepository.categorias.size) {
+        val atual = categoria
+        if (atual != null && FinanceRepository.categorias.isNotEmpty() && atual !in categoriasDoTipo) categoria = null
     }
 
-    val valorValido =
-        valor.isNotEmpty() && (valor.toLongOrNull() ?: 0) > 0
-
+    val valorValido = valor.isNotEmpty() && (valor.toLongOrNull() ?: 0) > 0
     val descricaoValida = descricao.isNotBlank()
-
     val datasValidas = runCatching {
         com.fleetflow.mobile.data.repository.isoDate(vencimento)
-
-        if (status == StatusMov.PAGO) {
-            com.fleetflow.mobile.data.repository.isoDate(pagamento)
-        }
+        if (status == StatusMov.PAGO) com.fleetflow.mobile.data.repository.isoDate(pagamento)
     }.isSuccess
+    val formValido = valorValido && descricaoValida && categoria != null && forma != null && datasValidas
 
-    val formValido =
-        valorValido &&
-                descricaoValida &&
-                categoria != null &&
-                forma != null &&
-                datasValidas
-
-    Column(Modifier.fillMaxSize()) {
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primary)
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onCancel) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    "Voltar",
-                    tint = MaterialTheme.colorScheme.onPrimary
-                )
-            }
-
-            Text(
-                "Novo lançamento",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-
-            MoneyField(
-                value = valor,
-                onValueChange = { valor = it },
-                label = "Valor",
-                isError = tentouSalvar && !valorValido,
-                errorText = "Informe um valor maior que zero"
-            )
-
-            OutlinedTextField(
-                value = descricao,
-                onValueChange = { descricao = it },
-                label = { Text("Descrição") },
-                isError = tentouSalvar && !descricaoValida,
-                supportingText = {
-                    if (tentouSalvar && !descricaoValida) {
-                        Text("Campo obrigatório")
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            AppDropdown(
-                "Categoria",
-                CATEGORIAS,
-                categoria,
-                { categoria = it }
-            )
-
-            AppDropdown(
-                "Forma de pagamento",
-                FORMAS,
-                forma,
-                { forma = it }
-            )
-
-            AppDropdown(
-                "Viagem (opcional)",
-                listOf("Nenhuma") + opcoesViagem,
-                nomeViagemSelecionada ?: "Nenhuma",
-                { selecionada ->
-                    viagemSelecionada =
-                        if (selecionada == "Nenhuma") {
-                            null
-                        } else {
-                            ViagensRepository.viagens.firstOrNull {
-                                "${it.rota.nome} - ${it.veiculo.placa} - ${it.id.take(8)}" == selecionada
-                            }?.id
-                        }
-                }
-            )
-
-            OutlinedTextField(
-                value = vencimento,
-                onValueChange = { vencimento = it },
-                label = { Text("Vencimento dd/MM/aaaa") },
-                modifier = Modifier.fillMaxWidth(),
-                isError = tentouSalvar && !datasValidas
-            )
-
-            if (status == StatusMov.PAGO) {
-                OutlinedTextField(
-                    value = pagamento,
-                    onValueChange = { pagamento = it },
-                    label = { Text("Pagamento dd/MM/aaaa") },
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = tentouSalvar && !datasValidas
-                )
-            }
-
-            ComprovanteAnexo(
-                comprovanteUri = comprovante,
-                onComprovanteChange = { comprovante = it }
-            )
-
-            Text(
-                "Status",
-                style = MaterialTheme.typography.labelSmall
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatusButton(
-                    "Pendente",
-                    status == StatusMov.PENDENTE
-                ) {
-                    status = StatusMov.PENDENTE
-                }
-
-                StatusButton(
-                    "Pago/Recebido",
-                    status == StatusMov.PAGO
-                ) {
-                    status = StatusMov.PAGO
-                }
-            }
-        }
-
-        Surface(shadowElevation = 8.dp) {
-            Button(
+    FfTelaFormulario(
+        titulo = if (initial == null) "Novo lançamento" else "Editar lançamento",
+        onVoltar = onCancel,
+        rodape = {
+            FfBotao(
+                if (busy) "Salvando..." else "Salvar lançamento",
                 onClick = {
                     tentouSalvar = true
-
                     if (!formValido) {
                         onInvalid()
+                        return@FfBotao
                     }
-
-                    if (formValido) {
-                        onSave(
-                            Movimentacao(
-                                id = initial?.id ?: UUID.randomUUID().toString(),
-                                syncVersion = initial?.syncVersion,
-                                dataVencimento = vencimento,
-                                dataPagamento = if (status == StatusMov.PAGO) pagamento else null,
-                                comprovanteUri = comprovante,
-                                descricao = descricao.trim(),
-                                valorCentavos = valor.toLong(),
-                                tipo = tipoDaCategoria(categoria!!),
-                                categoria = categoria!!,
-                                formaPagamento = forma!!,
-                                data = hoje,
-                                status = status,
-                                viagemId = viagemSelecionada
-                            )
+                    onSave(
+                        Movimentacao(
+                            id = initial?.id ?: UUID.randomUUID().toString(),
+                            syncVersion = initial?.syncVersion,
+                            dataVencimento = vencimento,
+                            dataPagamento = if (status == StatusMov.PAGO) pagamento else null,
+                            comprovanteUri = comprovante,
+                            descricao = descricao.trim(),
+                            valorCentavos = valor.toLong(),
+                            tipo = tipoDaCategoria(categoria!!),
+                            categoria = categoria!!,
+                            formaPagamento = forma!!,
+                            data = hoje,
+                            status = status,
+                            viagemId = viagemSelecionada,
                         )
-                    }
+                    )
                 },
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
-                Text(if (busy) "Salvando..." else "Salvar")
-            }
+                modifier = Modifier.fillMaxWidth(),
+                icone = FfIcons.Salvar,
+                grande = true,
+                carregando = busy,
+            )
+        },
+    ) {
+        FfSegmentado(
+            listOf("Saída", "Entrada"),
+            if (tipo == Tipo.SAIDA) 0 else 1,
+            { tipo = if (it == 0) Tipo.SAIDA else Tipo.ENTRADA },
+        )
+        MoneyField(
+            value = valor,
+            onValueChange = { valor = it },
+            label = "Valor",
+            isError = tentouSalvar && !valorValido,
+            errorText = "Informe um valor maior que zero",
+        )
+        FfCampo(
+            valor = descricao,
+            onValor = { descricao = it },
+            rotulo = "Descrição",
+            placeholder = if (tipo == Tipo.SAIDA) "Ex.: Diesel posto BR — Régis" else "Ex.: Frete Curitiba",
+            icone = FfIcons.Texto,
+            erro = if (tentouSalvar && !descricaoValida) "Campo obrigatório" else null,
+        )
+        AppDropdown(
+            "Categoria",
+            categoriasDoTipo,
+            categoria,
+            { categoria = it },
+            icone = FfIcons.Categoria,
+        )
+        if (tentouSalvar && categoria == null) {
+            Text("Escolha a categoria", style = MaterialTheme.typography.bodySmall, color = cores.saidaTinta)
         }
-    }
-}
+        AppDropdown(
+            "Forma de pagamento",
+            FORMAS,
+            forma,
+            { forma = it },
+            icone = FfIcons.Cartao,
+        )
+        if (tentouSalvar && forma == null) {
+            Text("Escolha a forma de pagamento", style = MaterialTheme.typography.bodySmall, color = cores.saidaTinta)
+        }
 
-@Composable
-private fun RowScope.StatusButton(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    if (selected) {
-        Button(
-            onClick,
-            Modifier.weight(1f)
+        FfRotuloGrupo("Situação")
+        FfSegmentado(
+            listOf("Pendente", if (tipo == Tipo.ENTRADA) "Recebido" else "Pago"),
+            if (status == StatusMov.PENDENTE) 0 else 1,
+            { status = if (it == 0) StatusMov.PENDENTE else StatusMov.PAGO },
+        )
+        FfCampoData(
+            valor = vencimento,
+            onValor = { vencimento = it },
+            rotulo = "Vencimento",
+            erro = if (tentouSalvar && !datasValidas) "Data inválida" else null,
+        )
+        AnimatedVisibility(
+            visible = status == StatusMov.PAGO,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
         ) {
-            Text(text)
+            FfCampoData(
+                valor = pagamento,
+                onValor = { pagamento = it },
+                rotulo = if (tipo == Tipo.ENTRADA) "Data do recebimento" else "Data do pagamento",
+            )
         }
-    } else {
-        OutlinedButton(
-            onClick,
-            Modifier.weight(1f)
-        ) {
-            Text(text)
-        }
+
+        FfRotuloGrupo("Ligações")
+        AppDropdown(
+            "Viagem (opcional)",
+            listOf("Nenhuma") + opcoesViagem,
+            nomeViagemSelecionada ?: "Nenhuma",
+            { escolhida ->
+                viagemSelecionada = if (escolhida == "Nenhuma") null
+                else ViagensRepository.viagens.firstOrNull { rotuloViagem(it) == escolhida }?.id
+            },
+            icone = FfIcons.Rota,
+        )
+        ComprovanteAnexo(comprovanteUri = comprovante, onComprovanteChange = { comprovante = it })
     }
 }

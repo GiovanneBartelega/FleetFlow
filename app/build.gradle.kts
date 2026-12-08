@@ -64,8 +64,8 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
-    // Ícones Material completos (barra de abas)
-    implementation("androidx.compose.material:material-icons-extended")
+    // Abertura nativa do Android (logo no fundo marinho) no lugar da antiga tela de boas-vindas.
+    implementation("androidx.core:core-splashscreen:1.0.1")
     // Room — banco local no aparelho
     implementation("androidx.room:room-runtime:2.7.1")
     implementation("androidx.room:room-ktx:2.7.1")

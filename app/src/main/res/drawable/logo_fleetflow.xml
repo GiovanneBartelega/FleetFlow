@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo do FleetFlow em vetor: o mesmo desenho do logo_icone.png, leve e nítido em qualquer tamanho. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#FF0A365E"
+        android:pathData="M19.73,0H80.27A19.73,19.73 0,0 1,100,19.73V80.27A19.73,19.73 0,0 1,80.27,100H19.73A19.73,19.73 0,0 1,0,80.27V19.73A19.73,19.73 0,0 1,19.73,0Z" />
+    <path android:fillColor="#FFF59E28" android:pathData="M24.13,23.88H76.72V31.53H34.2V42.9H59.86V50.65H34.2V76.42H24.13Z" />
+    <path android:fillColor="#FFF59E28" android:pathData="M69.73,27.4a7,7 0,1 1,13.99,0a7,7 0,1 1,-13.99,0Z" />
+</vector>

@@ -1,36 +1,27 @@
 package com.fleetflow.mobile.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,174 +31,180 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.fleetflow.mobile.data.model.RotaDto
 import com.fleetflow.mobile.data.model.RotaRequestDto
 import com.fleetflow.mobile.data.repository.RotasRepository
 import com.fleetflow.mobile.data.repository.ViagensRepository
+import com.fleetflow.mobile.ui.components.FfAviso
+import com.fleetflow.mobile.ui.components.FfBotao
+import com.fleetflow.mobile.ui.components.FfBotaoIcone
+import com.fleetflow.mobile.ui.components.FfCampo
+import com.fleetflow.mobile.ui.components.FfCartao
+import com.fleetflow.mobile.ui.components.FfConfirmar
+import com.fleetflow.mobile.ui.components.FfEsqueleto
+import com.fleetflow.mobile.ui.components.FfEspacoFab
+import com.fleetflow.mobile.ui.components.FfFab
+import com.fleetflow.mobile.ui.components.FfLinhaRota
+import com.fleetflow.mobile.ui.components.FfSelo
+import com.fleetflow.mobile.ui.components.FfTelaFormulario
+import com.fleetflow.mobile.ui.components.FfTopo
+import com.fleetflow.mobile.ui.components.FfVazio
+import com.fleetflow.mobile.ui.components.Largura
+import com.fleetflow.mobile.ui.components.MargemTela
+import com.fleetflow.mobile.ui.components.Tom
+import com.fleetflow.mobile.ui.components.ffEntrada
+import com.fleetflow.mobile.ui.components.larguraJanela
+import com.fleetflow.mobile.ui.icons.FfIcons
+import com.fleetflow.mobile.ui.theme.FfTexto
+import com.fleetflow.mobile.ui.theme.FfTheme
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-// Rotas cadastradas na API. A lista, o cadastro, a edição e a exclusão passam pelo
-// RotasRepository, que também atualiza a cópia de rotas do aparelho usada em Abrir viagem.
-// Campos iguais aos da API e da especificação: nome, origem, destino, distância e descrição.
+// Rotas cadastradas na API. Lista, cadastro, edição e exclusão passam pelo RotasRepository,
+// que também atualiza a cópia de rotas do aparelho usada em Abrir viagem.
 
-// Viagens que usam a rota, pelo id da rota (a API não deixa excluir rota com viagens).
-private fun viagensDaRota(r: RotaDto): Int =
-    ViagensRepository.viagens.count { it.rota.id == r.id }
+// Viagens que usam a rota (a API não deixa excluir rota com viagens).
+private fun viagensDaRota(r: RotaDto): Int = ViagensRepository.viagens.count { it.rota.id == r.id }
 
 @Composable
-fun RotasScreen(somenteLeitura: Boolean = false) {
+fun RotasScreen(somenteLeitura: Boolean = false, onVoltar: (() -> Unit)? = null) {
+    if (onVoltar != null) BackHandler { onVoltar() }
+    val cores = FfTheme.cores
     val scope = rememberCoroutineScope()
     var busca by remember { mutableStateOf("") }
+    var formulario by remember { mutableStateOf<RotaDto?>(null) }
     var criando by remember { mutableStateOf(false) }
-    var editando by remember { mutableStateOf<RotaDto?>(null) }
     var excluindo by remember { mutableStateOf<RotaDto?>(null) }
     var mensagem by remember { mutableStateOf<String?>(null) }
 
     suspend fun recarregar() {
         RotasRepository.carregar()
-        // Só para a contagem de viagens por rota; sem ela a tela funciona do mesmo jeito.
         runCatching { ViagensRepository.carregar() }
     }
-
     LaunchedEffect(Unit) { recarregar() }
+
+    if (criando || formulario != null) {
+        val inicial = formulario
+        FormularioRota(
+            inicial = inicial,
+            onSalvar = { dados ->
+                if (inicial == null) RotasRepository.criar(dados)
+                else {
+                    // Depois de um conflito, a lista já tem a versão nova: salvar de novo grava
+                    // esta por cima, agora sabendo da outra alteração.
+                    val maisRecente = RotasRepository.rotas.firstOrNull { it.id == inicial.id } ?: inicial
+                    RotasRepository.editar(maisRecente, dados)
+                }
+            },
+            onSalvo = {
+                mensagem = if (inicial == null) "Rota cadastrada. Ela já aparece em Abrir viagem." else "Rota atualizada."
+                criando = false
+                formulario = null
+            },
+            onCancelar = { criando = false; formulario = null },
+        )
+        return
+    }
 
     val termo = busca.trim()
     val todas = RotasRepository.rotas
     val lista = todas.filter {
-        termo.isEmpty() ||
-            it.nome.contains(termo, ignoreCase = true) ||
-            it.origem.contains(termo, ignoreCase = true) ||
-            it.destino.contains(termo, ignoreCase = true)
+        termo.isEmpty() || it.nome.contains(termo, true) || it.origem.contains(termo, true) || it.destino.contains(termo, true)
     }
+    val colunas = if (larguraJanela() == Largura.COMPACTA) 1 else 2
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Text(
-                "Rotas",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 16.dp)
-            )
-            Text(
-                if (todas.size == 1) "1 rota cadastrada" else "${todas.size} rotas cadastradas",
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            OutlinedTextField(
-                value = busca,
-                onValueChange = { busca = it },
-                label = { Text("Buscar por nome, origem ou destino") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (RotasRepository.carregando) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            }
-            RotasRepository.erro?.let { erro ->
-                AvisoRotas(
-                    texto = if (RotasRepository.semConexao && todas.isNotEmpty()) {
-                        "Sem conexão. Mostrando as rotas carregadas antes."
-                    } else {
-                        erro
-                    },
-                    onAcao = { scope.launch { recarregar() } }
-                )
-            }
-            mensagem?.let { texto ->
-                AvisoRotas(texto = texto, botao = "OK", onAcao = { mensagem = null })
-            }
-            if (lista.isEmpty() && !RotasRepository.carregando && RotasRepository.erro == null) {
-                Text(
-                    if (todas.isEmpty() && !somenteLeitura) "Nenhuma rota cadastrada. Toque em + para cadastrar."
-                    else "Nenhuma rota encontrada.",
-                    modifier = Modifier.padding(top = 16.dp)
-                )
-            }
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp)
+        Column(Modifier.fillMaxSize()) {
+            FfTopo("Rotas", subtitulo = if (todas.size == 1) "1 rota cadastrada" else "${todas.size} rotas cadastradas", onVoltar = onVoltar)
+            if (RotasRepository.carregando) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = cores.destaque, trackColor = cores.linha)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(colunas),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = MargemTela, end = MargemTela, top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    FfCampo(busca, { busca = it }, "Buscar por nome, origem ou destino", icone = FfIcons.Buscar, modifier = Modifier.widthIn(max = 720.dp))
+                }
+                RotasRepository.erro?.let { erro ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfAviso(
+                            if (RotasRepository.semConexao && todas.isNotEmpty()) "Sem conexão. Mostrando as rotas carregadas antes." else erro,
+                            tom = Tom.ALERTA,
+                            icone = FfIcons.SemSinal,
+                            acao = "Tentar de novo",
+                            onAcao = { scope.launch { recarregar() } },
+                        )
+                    }
+                }
+                mensagem?.let { texto ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfAviso(texto, tom = Tom.ENTRADA, icone = FfIcons.CheckCirculo, acao = "OK", onAcao = { mensagem = null })
+                    }
+                }
+                if (todas.isEmpty() && RotasRepository.carregando) {
+                    items(3) { FfEsqueleto(Modifier.fillMaxWidth().height(130.dp), RoundedCornerShape(20.dp)) }
+                } else if (lista.isEmpty() && RotasRepository.erro == null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        FfVazio(
+                            titulo = if (todas.isEmpty()) "Nenhuma rota cadastrada" else "Nenhuma rota encontrada",
+                            mensagem = if (todas.isEmpty() && !somenteLeitura) "Cadastre a primeira para os motoristas abrirem viagens." else "Troque a busca.",
+                            icone = FfIcons.Mapa,
+                            acao = if (todas.isEmpty() && !somenteLeitura) "Nova rota" else null,
+                            onAcao = if (todas.isEmpty() && !somenteLeitura) ({ criando = true }) else null,
+                        )
+                    }
+                }
                 items(lista, key = { it.id }) { r ->
                     CartaoRota(
-                        r = r,
-                        somenteLeitura = somenteLeitura,
-                        onEditar = { editando = r },
-                        onExcluir = { excluindo = r }
+                        r,
+                        somenteLeitura,
+                        Modifier.ffEntrada(lista.indexOf(r).coerceAtMost(6)),
+                        onEditar = { formulario = r },
+                        onExcluir = { excluindo = r },
                     )
                 }
+                item(span = { GridItemSpan(maxLineSpan) }) { FfEspacoFab() }
             }
         }
         if (!somenteLeitura) {
-            FloatingActionButton(
-                onClick = { criando = true },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Nova rota")
-            }
+            FfFab("Rota", FfIcons.Mais, { criando = true }, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(MargemTela), descricao = "Nova rota")
         }
     }
 
-    if (criando) {
-        FormularioRota(
-            inicial = null,
-            onSalvar = { dados -> RotasRepository.criar(dados) },
-            onSalvo = { criando = false; mensagem = "Rota cadastrada. Ela já aparece em Abrir viagem." },
-            onCancelar = { criando = false }
-        )
-    }
-    editando?.let { atual ->
-        FormularioRota(
-            inicial = atual,
-            // Depois de um conflito, a lista já tem a versão nova da rota: salvar de novo
-            // grava a versão desta pessoa por cima, agora sabendo da outra alteração.
-            onSalvar = { dados ->
-                val maisRecente = RotasRepository.rotas.firstOrNull { it.id == atual.id } ?: atual
-                RotasRepository.editar(maisRecente, dados)
-            },
-            onSalvo = { editando = null; mensagem = "Rota atualizada." },
-            onCancelar = { editando = null }
-        )
-    }
     excluindo?.let { alvo ->
         val usadas = viagensDaRota(alvo)
-        AlertDialog(
-            onDismissRequest = { excluindo = null },
-            title = { Text(if (usadas > 0) "Rota em uso" else "Excluir rota?") },
-            text = {
-                Text(
-                    if (usadas > 0) {
-                        "${alvo.nome} tem $usadas viagem(ns) e não pode ser excluída: ela continua no histórico das viagens."
-                    } else {
-                        "${alvo.nome} será removida e deixa de aparecer em Abrir viagem."
+        if (usadas > 0) {
+            FfConfirmar(
+                titulo = "Rota em uso",
+                mensagem = "${alvo.nome} tem $usadas ${if (usadas == 1) "viagem" else "viagens"} e não pode ser excluída: ela continua no histórico das viagens.",
+                confirmar = "Entendi",
+                onConfirmar = { excluindo = null },
+                onCancelar = { excluindo = null },
+                perigo = false,
+                icone = FfIcons.Info,
+            )
+        } else {
+            FfConfirmar(
+                titulo = "Excluir rota?",
+                mensagem = "${alvo.nome} será removida e deixa de aparecer em Abrir viagem.",
+                confirmar = "Excluir",
+                onConfirmar = {
+                    excluindo = null
+                    scope.launch {
+                        mensagem = runCatching { RotasRepository.remover(alvo) }.fold(
+                            onSuccess = { "Rota excluída." },
+                            onFailure = { erro -> mensagemDeErroRota(erro) },
+                        )
                     }
-                )
-            },
-            confirmButton = {
-                if (usadas > 0) {
-                    TextButton(onClick = { excluindo = null }) { Text("Entendi") }
-                } else {
-                    TextButton(onClick = {
-                        excluindo = null
-                        scope.launch {
-                            mensagem = runCatching { RotasRepository.remover(alvo) }.fold(
-                                onSuccess = { "Rota excluída." },
-                                onFailure = { erro -> mensagemDeErroRota(erro) }
-                            )
-                        }
-                    }) {
-                        Text("Excluir", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            },
-            dismissButton = {
-                if (usadas == 0) TextButton(onClick = { excluindo = null }) { Text("Cancelar") }
-            }
-        )
+                },
+                onCancelar = { excluindo = null },
+            )
+        }
     }
 }
 
@@ -217,83 +214,57 @@ private fun mensagemDeErroRota(erro: Throwable): String = when (erro) {
 }
 
 @Composable
-private fun AvisoRotas(texto: String, botao: String = "Tentar de novo", onAcao: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(texto, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
-            TextButton(onClick = onAcao) { Text(botao) }
+private fun CartaoRota(r: RotaDto, somenteLeitura: Boolean, modifier: Modifier = Modifier, onEditar: () -> Unit, onExcluir: () -> Unit) {
+    val cores = FfTheme.cores
+    FfCartao(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(r.nome, style = MaterialTheme.typography.titleMedium, color = cores.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            FfSelo("${kmViagem(r.distanciaEstimadaKm)} km", Tom.INFO, icone = FfIcons.Hodometro)
         }
-    }
-}
-
-@Composable
-private fun CartaoRota(
-    r: RotaDto,
-    somenteLeitura: Boolean,
-    onEditar: () -> Unit,
-    onExcluir: () -> Unit
-) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text(
-                r.nome,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text("${r.origem} → ${r.destino}", modifier = Modifier.padding(top = 4.dp))
-            Text("${kmViagem(r.distanciaEstimadaKm)} km estimados", fontSize = 13.sp)
-            r.descricao?.takeIf { it.isNotBlank() }?.let {
-                Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Row {
+            Column(Modifier.weight(1f)) {
+                Text("De", style = MaterialTheme.typography.labelSmall, color = cores.tinta3)
+                Text(r.origem, style = MaterialTheme.typography.titleSmall, color = cores.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text("Para", style = MaterialTheme.typography.labelSmall, color = cores.tinta3)
+                Text(r.destino, style = MaterialTheme.typography.titleSmall, color = cores.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        FfLinhaRota(1f, mostrarCaminhao = false)
+        r.descricao?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = cores.tinta3, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val usadas = viagensDaRota(r)
             Text(
-                "Viagens nesta rota: ${viagensDaRota(r)}",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
+                if (usadas == 1) "1 viagem nesta rota" else "$usadas viagens nesta rota",
+                style = FfTexto.valor.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize),
+                color = cores.tinta2,
+                modifier = Modifier.weight(1f),
             )
             if (!somenteLeitura) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    IconButton(onClick = onEditar) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Editar")
-                    }
-                    IconButton(onClick = onExcluir) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Excluir")
-                    }
-                }
+                FfBotaoIcone(FfIcons.Editar, "Editar ${r.nome}", onEditar)
+                FfBotaoIcone(FfIcons.Lixeira, "Excluir ${r.nome}", onExcluir, cor = cores.saidaTinta)
             }
         }
     }
 }
 
-@Composable
-private fun CampoRota(
-    rotulo: String,
-    valor: String,
-    numerico: Boolean = false,
-    onChange: (String) -> Unit
-) {
-    OutlinedTextField(
-        value = valor,
-        onValueChange = onChange,
-        label = { Text(rotulo) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (numerico) KeyboardType.Number else KeyboardType.Text
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-// onSalvar chama a API; o diálogo fica aberto até ela responder e mostra o erro se recusar.
+// Formulário em tela cheia: onSalvar chama a API; a tela fica aberta até ela responder e
+// mostra o erro se recusar.
 @Composable
 private fun FormularioRota(
     inicial: RotaDto?,
     onSalvar: suspend (RotaRequestDto) -> Unit,
     onSalvo: () -> Unit,
-    onCancelar: () -> Unit
+    onCancelar: () -> Unit,
 ) {
+    BackHandler { onCancelar() }
     val scope = rememberCoroutineScope()
     var nome by remember { mutableStateOf(inicial?.nome ?: "") }
     var origem by remember { mutableStateOf(inicial?.origem ?: "") }
@@ -303,37 +274,19 @@ private fun FormularioRota(
     var erro by remember { mutableStateOf<String?>(null) }
     var salvando by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = { if (!salvando) onCancelar() },
-        title = { Text(if (inicial == null) "Nova rota" else "Editar rota") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CampoRota("Nome da rota", nome) { nome = it.take(100) }
-                CampoRota("Origem (ex.: Varginha - MG)", origem) { origem = it.take(120) }
-                CampoRota("Destino (ex.: Campinas - SP)", destino) { destino = it.take(120) }
-                CampoRota("Distância (km)", distancia, numerico = true) {
-                    distancia = it.filter(Char::isDigit).take(5)
-                }
-                CampoRota("Descrição (opcional)", descricao) { descricao = it.take(500) }
-                erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !salvando,
+    FfTelaFormulario(
+        titulo = if (inicial == null) "Nova rota" else "Editar rota",
+        onVoltar = { if (!salvando) onCancelar() },
+        rodape = {
+            FfBotao(
+                if (salvando) "Salvando..." else "Salvar rota",
                 onClick = {
                     val dist = distancia.toIntOrNull()
                     val msg = when {
-                        nome.isBlank() || origem.isBlank() || destino.isBlank() ->
-                            "Preencha nome, origem e destino."
-                        origem.trim().equals(destino.trim(), ignoreCase = true) ->
-                            "Origem e destino precisam ser diferentes."
+                        nome.isBlank() || origem.isBlank() || destino.isBlank() -> "Preencha nome, origem e destino."
+                        origem.trim().equals(destino.trim(), ignoreCase = true) -> "Origem e destino precisam ser diferentes."
                         dist == null || dist <= 0 -> "Informe a distância em km (maior que zero)."
-                        RotasRepository.parExiste(origem, destino, inicial?.id) ->
-                            "Já existe uma rota com essa origem e destino."
+                        RotasRepository.parExiste(origem, destino, inicial?.id) -> "Já existe uma rota com essa origem e destino."
                         else -> null
                     }
                     erro = msg
@@ -353,12 +306,34 @@ private fun FormularioRota(
                             salvando = false
                         }
                     }
-                }
-            ) {
-                if (salvando) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text("Salvar")
-            }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                icone = FfIcons.Salvar,
+                grande = true,
+                carregando = salvando,
+            )
         },
-        dismissButton = { TextButton(enabled = !salvando, onClick = onCancelar) { Text("Cancelar") } }
-    )
+    ) {
+        erro?.let { FfAviso(it, tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo) }
+        FfCampo(nome, { nome = it.take(100) }, "Nome da rota", placeholder = "Ex.: Sul de Minas – Campinas", icone = FfIcons.Rota)
+        FfCampo(origem, { origem = it.take(120) }, "Origem", placeholder = "Ex.: Varginha - MG", icone = FfIcons.Local)
+        FfCampo(destino, { destino = it.take(120) }, "Destino", placeholder = "Ex.: Campinas - SP", icone = FfIcons.Chegada)
+        FfCampo(
+            distancia,
+            { distancia = it.filter(Char::isDigit).take(5) },
+            "Distância (km)",
+            icone = FfIcons.Hodometro,
+            teclado = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        FfCampo(descricao, { descricao = it.take(500) }, "Descrição (opcional)", linhaUnica = false)
+        if (origem.isNotBlank() && destino.isNotBlank()) {
+            FfCartao(Modifier.fillMaxWidth()) {
+                Row {
+                    Text(origem.trim(), style = MaterialTheme.typography.titleSmall, color = FfTheme.cores.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(destino.trim(), style = MaterialTheme.typography.titleSmall, color = FfTheme.cores.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
+                FfLinhaRota(1f, mostrarCaminhao = true)
+            }
+        }
+    }
 }
