@@ -313,40 +313,44 @@ fun FfCampoData(
         Box(Modifier.matchParentSize().clickable(role = Role.Button) { aberto = true })
     }
     if (aberto) {
-        val inicial = dataDaTela(valor) ?: LocalDate.now()
-        val estado = rememberDatePickerState(
-            initialSelectedDateMillis = inicial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        )
-        DatePickerDialog(
-            onDismissRequest = { aberto = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    estado.selectedDateMillis?.let { ms ->
-                        onValor(dataBr(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()))
-                    }
-                    aberto = false
-                }) { Text("Usar data", color = cores.primariaTinta) }
-            },
-            dismissButton = {
-                Row {
-                    if (permitirLimpar && valor.isNotBlank()) {
-                        TextButton(onClick = { onValor(""); aberto = false }) { Text("Limpar", color = cores.saidaTinta) }
-                    }
-                    TextButton(onClick = { aberto = false }) { Text("Cancelar", color = cores.tinta2) }
-                }
-            },
-            colors = DatePickerDefaults.colors(containerColor = cores.superficie),
-        ) {
-            DatePicker(
-                state = estado,
-                colors = DatePickerDefaults.colors(
-                    containerColor = cores.superficie,
-                    selectedDayContainerColor = cores.primaria,
-                    selectedDayContentColor = cores.sobrePrimaria,
-                    todayDateBorderColor = cores.destaque,
-                    todayContentColor = cores.tinta,
-                ),
+        CalendarioEmPortugues {
+            val inicial = dataDaTela(valor) ?: LocalDate.now()
+            val estado = rememberDatePickerState(
+                initialSelectedDateMillis = inicial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             )
+            DatePickerDialog(
+                onDismissRequest = { aberto = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        estado.selectedDateMillis?.let { ms ->
+                            onValor(dataBr(Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate()))
+                        }
+                        aberto = false
+                    }) { Text("Usar data", color = cores.primariaTinta) }
+                },
+                dismissButton = {
+                    Row {
+                        if (permitirLimpar && valor.isNotBlank()) {
+                            TextButton(onClick = { onValor(""); aberto = false }) { Text("Limpar", color = cores.saidaTinta) }
+                        }
+                        TextButton(onClick = { aberto = false }) { Text("Cancelar", color = cores.tinta2) }
+                    }
+                },
+                colors = DatePickerDefaults.colors(containerColor = cores.superficie),
+            ) {
+                CalendarioEmPortugues {
+                    DatePicker(
+                        state = estado,
+                        colors = DatePickerDefaults.colors(
+                            containerColor = cores.superficie,
+                            selectedDayContainerColor = cores.primaria,
+                            selectedDayContentColor = cores.sobrePrimaria,
+                            todayDateBorderColor = cores.destaque,
+                            todayContentColor = cores.tinta,
+                        ),
+                    )
+                }
+            }
         }
     }
 }

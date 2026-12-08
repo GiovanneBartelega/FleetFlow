@@ -62,6 +62,7 @@ import com.fleetflow.mobile.data.repository.RegrasAlertas
 import com.fleetflow.mobile.data.repository.isoDate
 import com.fleetflow.mobile.ui.components.AnelProgresso
 import com.fleetflow.mobile.ui.components.AppDropdown
+import com.fleetflow.mobile.ui.components.CalendarioEmPortugues
 import com.fleetflow.mobile.ui.components.EstiloBotao
 import com.fleetflow.mobile.ui.components.FfAviso
 import com.fleetflow.mobile.ui.components.FfBotao
@@ -879,34 +880,38 @@ private fun SeletorDeData(
     onCancelar: () -> Unit,
 ) {
     val cores = FfTheme.cores
-    val minimaMillis = minima?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-    val estado = rememberDatePickerState(
-        initialSelectedDateMillis = inicial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long): Boolean = minimaMillis == null || utcTimeMillis >= minimaMillis
-        },
-    )
-    DatePickerDialog(
-        onDismissRequest = onCancelar,
-        confirmButton = {
-            TextButton(
-                onClick = { estado.selectedDateMillis?.let { onConfirmar(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } },
-                enabled = estado.selectedDateMillis != null,
-            ) { Text("Concluir", color = cores.primariaTinta) }
-        },
-        dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar", color = cores.tinta2) } },
-        colors = DatePickerDefaults.colors(containerColor = cores.superficie),
-    ) {
-        DatePicker(
-            state = estado,
-            title = { Text(titulo, Modifier.padding(start = 24.dp, top = 16.dp), color = cores.tinta2) },
-            colors = DatePickerDefaults.colors(
-                containerColor = cores.superficie,
-                selectedDayContainerColor = cores.primaria,
-                selectedDayContentColor = cores.sobrePrimaria,
-                todayDateBorderColor = cores.destaque,
-            ),
+    CalendarioEmPortugues {
+        val minimaMillis = minima?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+        val estado = rememberDatePickerState(
+            initialSelectedDateMillis = inicial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = minimaMillis == null || utcTimeMillis >= minimaMillis
+            },
         )
+        DatePickerDialog(
+            onDismissRequest = onCancelar,
+            confirmButton = {
+                TextButton(
+                    onClick = { estado.selectedDateMillis?.let { onConfirmar(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } },
+                    enabled = estado.selectedDateMillis != null,
+                ) { Text("Concluir", color = cores.primariaTinta) }
+            },
+            dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar", color = cores.tinta2) } },
+            colors = DatePickerDefaults.colors(containerColor = cores.superficie),
+        ) {
+            CalendarioEmPortugues {
+                DatePicker(
+                    state = estado,
+                    title = { Text(titulo, Modifier.padding(start = 24.dp, top = 16.dp), color = cores.tinta2) },
+                    colors = DatePickerDefaults.colors(
+                        containerColor = cores.superficie,
+                        selectedDayContainerColor = cores.primaria,
+                        selectedDayContentColor = cores.sobrePrimaria,
+                        todayDateBorderColor = cores.destaque,
+                    ),
+                )
+            }
+        }
     }
 }
 

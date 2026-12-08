@@ -39,7 +39,10 @@ export function viagensRouter({ pool }) {
     return rows[0];
   };
   const assertActive = async (connection, table, id, label) => {
-    const [rows] = await connection.query(`SELECT Id FROM ${table} WHERE Id = ? AND Ativo = 1`, [id]);
+    // Serializa a abertura com a exclusão do motorista, inclusive ao abrir
+    // a própria viagem. A validação da rota não precisa bloquear a conta.
+    const lock = table === 'usuarios' ? ' FOR UPDATE' : '';
+    const [rows] = await connection.query(`SELECT Id FROM ${table} WHERE Id = ? AND Ativo = 1${lock}`, [id]);
     if (!rows[0]) throw new AppError(400, 'INVALID_REFERENCE', `${label} não encontrada ou inativa.`);
   };
 
@@ -105,7 +108,7 @@ export function viagensRouter({ pool }) {
         const [drivers] = await connection.query(
           `SELECT u.Id FROM usuarios u JOIN perfis p ON p.Id = u.PerfilId
            WHERE u.Id = ? AND u.Ativo = 1 AND u.Status = 'Ativo'
-             AND p.Ativo = 1 AND p.Nome = 'OperadorMotorista'`, [motoristaId],
+             AND p.Ativo = 1 AND p.Nome = 'OperadorMotorista' FOR UPDATE`, [motoristaId],
         );
         if (!drivers.length) throw new AppError(400, 'INVALID_REFERENCE', 'Motorista não encontrado ou inativo.');
       } else {

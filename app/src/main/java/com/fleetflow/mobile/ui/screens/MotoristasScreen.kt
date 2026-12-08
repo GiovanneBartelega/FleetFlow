@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.fleetflow.mobile.data.model.CadastrarMotoristaDto
 import com.fleetflow.mobile.data.model.MotoristaDto
 import com.fleetflow.mobile.data.repository.MotoristasRepository
+import com.fleetflow.mobile.ui.components.EstiloBotao
 import com.fleetflow.mobile.ui.components.FfAvatar
 import com.fleetflow.mobile.ui.components.FfAviso
 import com.fleetflow.mobile.ui.components.FfBotao
@@ -53,6 +54,7 @@ import com.fleetflow.mobile.ui.components.FfCampo
 import com.fleetflow.mobile.ui.components.FfCampoData
 import com.fleetflow.mobile.ui.components.FfCartao
 import com.fleetflow.mobile.ui.components.FfChip
+import com.fleetflow.mobile.ui.components.FfConfirmar
 import com.fleetflow.mobile.ui.components.FfEspacoFab
 import com.fleetflow.mobile.ui.components.FfEsqueleto
 import com.fleetflow.mobile.ui.components.FfFab
@@ -65,7 +67,6 @@ import com.fleetflow.mobile.ui.components.Largura
 import com.fleetflow.mobile.ui.components.MargemTela
 import com.fleetflow.mobile.ui.components.Tom
 import com.fleetflow.mobile.ui.components.dataBr
-import com.fleetflow.mobile.ui.components.dataDaApi
 import com.fleetflow.mobile.ui.components.dataDaTela
 import com.fleetflow.mobile.ui.components.ffEntrada
 import com.fleetflow.mobile.ui.components.larguraJanela
@@ -91,6 +92,10 @@ fun MotoristasScreen(onVoltar: () -> Unit) {
     var erro by remember { mutableStateOf<String?>(null) }
     var semConexao by remember { mutableStateOf(false) }
     var mensagem by remember { mutableStateOf<String?>(null) }
+    var motoristaParaExcluir by remember { mutableStateOf<MotoristaDto?>(null) }
+    var motoristaParaEditar by remember { mutableStateOf<MotoristaDto?>(null) }
+    var excluindo by remember { mutableStateOf(false) }
+    var erroExclusao by remember { mutableStateOf<String?>(null) }
     var busca by rememberSaveable { mutableStateOf("") }
 
     fun carregar() {
@@ -120,10 +125,27 @@ fun MotoristasScreen(onVoltar: () -> Unit) {
     if (criando) {
         FormularioMotorista(
             onCancelar = { criando = false },
-            onSalvo = { nome ->
+            onSalvo = { nome, reativado ->
                 criando = false
                 busca = ""
-                mensagem = "${primeiroNome(nome)} foi cadastrado e já pode ser escolhido em Abrir viagem."
+                mensagem = if (reativado) {
+                    "${primeiroNome(nome)} foi reativado. O histórico de viagens foi mantido."
+                } else {
+                    "${primeiroNome(nome)} foi cadastrado e já pode ser escolhido em Abrir viagem."
+                }
+            },
+        )
+        return
+    }
+
+    val editando = motoristaParaEditar
+    if (editando != null) {
+        FormularioEditarCnh(
+            motorista = editando,
+            onCancelar = { motoristaParaEditar = null },
+            onSalvo = {
+                motoristaParaEditar = null
+                mensagem = "CNH de ${primeiroNome(it.nome)} atualizada."
             },
         )
         return
@@ -194,7 +216,7 @@ fun MotoristasScreen(onVoltar: () -> Unit) {
                     }
                 }
                 itemsIndexed(lista, key = { _, m -> m.id }) { i, m ->
-                    CartaoMotorista(m, Modifier.ffEntrada(i.coerceAtMost(6)))
+                    CartaoMotorista(m, { motoristaParaEditar = m }, { motoristaParaExcluir = m }, !carregando && !excluindo, Modifier.ffEntrada(i.coerceAtMost(6)))
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) { FfEspacoFab() }
             }
@@ -207,10 +229,47 @@ fun MotoristasScreen(onVoltar: () -> Unit) {
             descricao = "Cadastrar motorista",
         )
     }
+
+    motoristaParaExcluir?.let { alvo ->
+        FfConfirmar(
+            titulo = "Excluir motorista?",
+            mensagem = "${alvo.nome} deixará de aparecer na seleção de viagens e não poderá entrar no aplicativo. As viagens anteriores serão preservadas. Para reativar, cadastre novamente com o mesmo e-mail.",
+            confirmar = "Excluir",
+            carregando = excluindo,
+            erro = erroExclusao,
+            onCancelar = {
+                if (!excluindo) {
+                    motoristaParaExcluir = null
+                    erroExclusao = null
+                }
+            },
+            onConfirmar = {
+                if (!excluindo) {
+                    excluindo = true
+                    erroExclusao = null
+                    scope.launch {
+                        try {
+                            MotoristasRepository.excluir(alvo.id)
+                            motoristaParaExcluir = null
+                            mensagem = "Motorista excluído. As viagens anteriores foram preservadas."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: IOException) {
+                            erroExclusao = "Sem conexão. Conecte-se para excluir o motorista."
+                        } catch (e: Exception) {
+                            erroExclusao = e.message ?: "Não foi possível excluir o motorista."
+                        } finally {
+                            excluindo = false
+                        }
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun CartaoMotorista(motorista: MotoristaDto, modifier: Modifier = Modifier) {
+private fun CartaoMotorista(motorista: MotoristaDto, onEditar: () -> Unit, onExcluir: () -> Unit, podeEditar: Boolean, modifier: Modifier = Modifier) {
     val cores = FfTheme.cores
     FfCartao(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -224,11 +283,16 @@ private fun CartaoMotorista(motorista: MotoristaDto, modifier: Modifier = Modifi
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FfSelo(
-                motorista.categoriaCnh?.let { "CNH $it" } ?: "CNH não informada",
+                motorista.categoriaCnh?.let { "CNH $it" } ?: "Categoria não informada",
                 if (motorista.categoriaCnh != null) Tom.INFO else Tom.NEUTRO,
                 icone = FfIcons.Documento,
             )
             SeloValidadeCnh(motorista.validadeCnh)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FfBotao("Editar CNH", onEditar, Modifier.weight(1f), estilo = EstiloBotao.SUAVE, icone = FfIcons.Editar, enabled = podeEditar)
+            FfBotao("Excluir", onExcluir, Modifier.weight(1f), estilo = EstiloBotao.PERIGO, icone = FfIcons.Lixeira, enabled = podeEditar)
         }
     }
 }
@@ -236,7 +300,7 @@ private fun CartaoMotorista(motorista: MotoristaDto, modifier: Modifier = Modifi
 // Mesma regra da CNH no Perfil: vencida em vermelho, até 30 dias em âmbar, depois em verde.
 @Composable
 private fun SeloValidadeCnh(validadeCnh: String?) {
-    val validade = dataDaApi(validadeCnh) ?: return
+    val validade = dataValidadeCnh(validadeCnh) ?: return
     val hoje = LocalDate.now()
     when {
         validade.isBefore(hoje) -> FfSelo("Vencida em ${dataBr(validade)}", Tom.SAIDA, icone = FfIcons.AlertaCirculo)
@@ -247,15 +311,90 @@ private fun SeloValidadeCnh(validadeCnh: String?) {
 
 // Usada também em Abrir viagem, para avisar ao escolher o motorista.
 internal fun MotoristaDto.cnhVencida(hoje: LocalDate = LocalDate.now()): Boolean =
-    dataDaApi(validadeCnh)?.isBefore(hoje) == true
+    dataValidadeCnh(validadeCnh)?.isBefore(hoje) == true
+
+// ValidadeCnh é uma data civil (DATE), não um horário que deva mudar de fuso.
+private fun dataValidadeCnh(valor: String?): LocalDate? =
+    valor?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
 // Categorias aceitas pela API (schemas.js).
 private val CATEGORIAS_CNH = listOf("A", "B", "C", "D", "E", "AB", "AC", "AD", "AE")
 
+// A edição atua na conta já cadastrada, sem alterar o nome ou as viagens.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FormularioEditarCnh(
+    motorista: MotoristaDto,
+    onCancelar: () -> Unit,
+    onSalvo: (MotoristaDto) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var categoria by rememberSaveable(motorista.id) { mutableStateOf(motorista.categoriaCnh) }
+    var validade by rememberSaveable(motorista.id) {
+        mutableStateOf(dataValidadeCnh(motorista.validadeCnh)?.let { dataBr(it) } ?: "")
+    }
+    var salvando by remember { mutableStateOf(false) }
+    var erro by remember { mutableStateOf<String?>(null) }
+    BackHandler { if (!salvando) onCancelar() }
+
+    fun salvar() {
+        if (salvando) return
+        val data = dataDaTela(validade)
+        if (validade.isNotBlank() && data == null) {
+            erro = "Informe uma data de validade válida."
+            return
+        }
+        if (categoria == null && data == null) {
+            erro = "Selecione a categoria ou informe a validade da CNH."
+            return
+        }
+        salvando = true
+        erro = null
+        scope.launch {
+            try {
+                onSalvo(MotoristasRepository.atualizarCnh(motorista.id, categoria, data?.toString()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                erro = "Sem conexão. Conecte-se para atualizar a CNH."
+            } catch (e: Exception) {
+                erro = e.message ?: "Não foi possível atualizar a CNH."
+            } finally {
+                salvando = false
+            }
+        }
+    }
+
+    FfTelaFormulario(
+        titulo = "Editar CNH",
+        subtitulo = motorista.nome,
+        onVoltar = { if (!salvando) onCancelar() },
+        rodape = {
+            FfBotao(
+                if (salvando) "Salvando..." else "Salvar CNH",
+                onClick = { salvar() },
+                modifier = Modifier.fillMaxWidth(),
+                icone = FfIcons.Salvar,
+                grande = true,
+                carregando = salvando,
+            )
+        },
+    ) {
+        erro?.let { FfAviso(it, tom = Tom.SAIDA, icone = FfIcons.AlertaCirculo) }
+        FfRotuloGrupo("Categoria da CNH")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CATEGORIAS_CNH.forEach { c ->
+                FfChip(c, categoria == c, { categoria = c })
+            }
+        }
+        FfCampoData(validade, { validade = it }, "Validade da CNH")
+    }
+}
+
 // Cadastro em tela cheia. A tela fica aberta até a API responder e mostra o erro se recusar.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FormularioMotorista(onCancelar: () -> Unit, onSalvo: (String) -> Unit) {
+private fun FormularioMotorista(onCancelar: () -> Unit, onSalvo: (String, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     var nome by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
@@ -282,8 +421,8 @@ private fun FormularioMotorista(onCancelar: () -> Unit, onSalvo: (String) -> Uni
                     categoriaCnh = categoria,
                     validadeCnh = dataDaTela(validade)?.toString(),
                 )
-                MotoristasRepository.cadastrar(dados)
-                onSalvo(dados.nome)
+                val (motorista, reativado) = MotoristasRepository.cadastrar(dados)
+                onSalvo(motorista.nome, reativado)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -339,6 +478,11 @@ private fun FormularioMotorista(onCancelar: () -> Unit, onSalvo: (String) -> Uni
         FfCampoData(validade, { validade = it }, "Validade da CNH", permitirLimpar = true)
         FfAviso(
             "Quando ele entrar com esse e-mail Google, a conta já abre como Motorista, sem esperar aprovação.",
+            tom = Tom.INFO,
+            icone = FfIcons.Info,
+        )
+        FfAviso(
+            "Se o e-mail for de um motorista excluído, o cadastro será reativado. A CNH informada será atualizada e as viagens anteriores serão mantidas.",
             tom = Tom.INFO,
             icone = FfIcons.Info,
         )
